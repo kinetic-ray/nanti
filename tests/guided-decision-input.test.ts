@@ -1,5 +1,28 @@
 import { describe, expect, it } from 'vitest';
 import { formatMoneyInput, toMinor } from '../src/guided-purchase-decision.js';
+import { decisionQuestionCopy } from '../src/decision-question-copy.js';
+import { getClarificationQuestion, questionOptions } from '../shared/decision-engine/index.js';
+
+describe('guided decision localization', () => {
+  const questions = [
+    ...questionOptions,
+    ...['impact_delay_conflict', 'ownership_condition_conflict', 'timing_delay_conflict', 'safety_unconfirmed']
+      .map(getClarificationQuestion),
+  ];
+
+  it('covers every question and answer identifier in Indonesian and English', () => {
+    expect(Object.keys(decisionQuestionCopy).sort()).toEqual(questions.map(question => question.id).sort());
+    for (const question of questions) {
+      const copy = decisionQuestionCopy[question.id];
+      expect(copy?.prompt, question.id).toEqual([expect.stringMatching(/\S/), expect.stringMatching(/\S/)]);
+      expect(Object.keys(copy!.options).sort()).toEqual(question.options.map(option => option.id).sort());
+      for (const option of question.options) {
+        expect(copy!.options[option.id], `${question.id}.${option.id}`)
+          .toEqual([expect.stringMatching(/\S/), expect.stringMatching(/\S/)]);
+      }
+    }
+  });
+});
 
 describe('guided purchase money input', () => {
   it('groups Indonesian amounts as the user types', () => {
