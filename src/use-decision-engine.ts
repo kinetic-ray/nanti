@@ -22,6 +22,7 @@ import { projectCredit } from '../shared/decision-engine/credit-projection.js';
 type DecisionEngineOptions = {
   profile: FinancialProfileSource | null;
   purchase: PurchaseTerms | null;
+  language?: 'id' | 'en';
   credit?: Omit<Parameters<typeof projectCredit>[0], 'profile'>;
   lowerRepaymentMinor?: bigint;
 };
@@ -29,6 +30,7 @@ type DecisionEngineOptions = {
 export function useDecisionEngine({
   profile,
   purchase,
+  language = 'id',
   credit,
   lowerRepaymentMinor,
 }: DecisionEngineOptions) {
@@ -72,8 +74,8 @@ export function useDecisionEngine({
   }, [behavioral, financial]);
 
   const explanation = useMemo(
-    () => assessment ? buildExplanation(assessment) : null,
-    [assessment],
+    () => assessment ? buildExplanation(assessment, language) : null,
+    [assessment, language],
   );
   const creditProjection = behavioral && credit
     ? projectCredit({ ...credit, profile: financialInput })

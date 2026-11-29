@@ -35,7 +35,7 @@ function ProductDetails({ list, item, path, close, drafts, onPriceUpdate, initia
   const { t, money, number, language } = useLocale();
   const [tool, setTool] = useState<'decision' | 'prices' | null>(initialTool ?? null);
   const merchant = item.url ? safeProductUrl(item.url) : null;
-  return <Dialog title={tool === 'decision' ? (language === 'id' ? 'Bantu putuskan beli' : 'Help me decide') : item.name} busy={false} close={close} focusHeading className="decision product-dialog">
+  return <Dialog title={tool === 'decision' ? (language === 'id' ? 'Pertimbangkan beli' : 'Help me decide') : item.name} busy={false} close={close} focusHeading className="decision product-dialog">
     {tool === 'decision' ? <GuidedPurchaseDecision list={list} item={item} close={() => setTool(null)} /> : <>
     <div className="product-overview">
       <ProductMedia item={item} listId={list.id} />
@@ -52,7 +52,7 @@ function ProductDetails({ list, item, path, close, drafts, onPriceUpdate, initia
     <BuyLink key={item.url ?? item.id} listId={list.id} item={item} />
     <h3 className="product-decision-title">{t('Purchase decisions')}</h3>
     <div className="product-decision-tools">
-      <button type="button" onClick={() => setTool('decision')}><Icon name="bookmark" />{language === 'id' ? 'Bantu putuskan beli' : 'Help me decide'}<Icon name="arrow" /></button>
+      <button type="button" onClick={() => setTool('decision')}><Icon name="bookmark" />{language === 'id' ? 'Pertimbangkan beli' : 'Help me decide'}<Icon name="arrow" /></button>
       <button type="button" onClick={() => setTool('prices')}><Icon name="bell" />{t('Price history and alerts')}<Icon name="arrow" /></button>
     </div>
     <div className="form-actions detail-footer"><button type="button" onClick={close}>{t('Close')}</button></div>

@@ -47,7 +47,7 @@ export function CreditFinancingFields({ draft, setDraft, message, invalid, forma
   return (
     <div className="decision-v2-credit-form">
       <label className="decision-v2-field">
-        {copy('Penyedia pembiayaan', 'Financing provider')}
+        {copy('Penyedia cicilan', 'Financing provider')}
         <select value={draft.provider} onChange={event => update({
           ...resetTerms, provider: event.target.value, tier: '', manual: false,
         })}>
@@ -69,12 +69,12 @@ export function CreditFinancingFields({ draft, setDraft, message, invalid, forma
       {account && <>
         <div className="decision-v2-terms">
           <label className="decision-v2-field">
-            {copy('Tenor (bulan)', 'Term (months)')}
+            {copy('Lama cicilan (bulan)', 'Term (months)')}
             {account.terms.length ? (
               <select value={draft.months} onChange={event => update({
                 ...resetOffer, months: event.target.value,
               })}>
-                <option value="">{copy('Pilih tenor', 'Choose a term')}</option>
+                <option value="">{copy('Pilih lama cicilan', 'Choose a term')}</option>
                 {account.terms.map(entry => <option key={entry.months} value={entry.months}>{entry.months}</option>)}
               </select>
             ) : (
@@ -85,13 +85,13 @@ export function CreditFinancingFields({ draft, setDraft, message, invalid, forma
           </label>
           {currencyField('downPayment', copy('Uang muka (Rp)', 'Down payment (Rp)'))}
         </div>
-        {manual && currencyField('actual', copy('Cicilan aktual per bulan (Rp)', 'Actual monthly installment (Rp)'))}
+        {manual && currencyField('actual', copy('Cicilan per bulan dari penawaran (Rp)', 'Actual monthly installment (Rp)'))}
         {message && <p id={validationId} className={invalid ? 'credit-validation' : 'hint'} role={invalid ? 'alert' : undefined}>{message}</p>}
       </>}
       {(account || provider?.reference) && <div className="credit-form-actions">
         {account && account.method !== 'manual' && (
           <button className="decision-v2-text-action" type="button" onClick={() => update({ manual: !draft.manual, actual: '' })}>
-            {manual ? copy('Gunakan estimasi', 'Use estimate') : copy('Masukkan cicilan aktual', 'Enter actual installment')}
+            {manual ? copy('Pakai perkiraan', 'Use estimate') : copy('Isi cicilan dari penawaran', 'Enter actual installment')}
           </button>
         )}
         {account && (
@@ -122,7 +122,7 @@ export function CreditFinancingFields({ draft, setDraft, message, invalid, forma
             <label className="decision-v2-field">
               {copy('Biaya admin sesuai penawaran', 'Administration fee shown in offer')}
               <select value={draft.feeRate} onChange={event => update({ feeRate: event.target.value })}>
-                <option value="">{copy('Belum dikonfirmasi (pakai rentang)', 'Unconfirmed (use range)')}</option>
+                <option value="">{copy('Belum tahu (lihat rentang biaya)', 'Unconfirmed (use range)')}</option>
                 {term.fee.bps.map(bps => <option key={bps} value={bps}>
                   {new Intl.NumberFormat(locale, { style: 'percent' }).format(bps / 10_000)}
                 </option>)}

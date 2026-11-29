@@ -230,6 +230,7 @@ export function GuidedPurchaseDecisionV2({
   const engine = useDecisionEngine({
     profile: isIDR && !loading ? profile : null,
     purchase,
+    language,
     credit: isIDR && method === 'installment' ? {
       currency: list.currency,
       cashPriceMinor,
@@ -248,32 +249,34 @@ export function GuidedPurchaseDecisionV2({
   const financingMessage = adjustedPrice === 0n && financing.discountConfirmed && discount > 0n
     ? copy('Potongan harus lebih kecil dari harga barang.', 'The discount must be lower than the item price.')
     : quote?.kind === 'invalid_down_payment' || (adjustedPrice && downPayment !== null && BigInt(downPayment) * 100n >= adjustedPrice)
-      ? copy('Uang muka harus lebih kecil dari harga transaksi.', 'The down payment must be lower than the transaction price.')
+      ? copy('Uang muka harus lebih kecil dari harga setelah potongan.', 'The down payment must be lower than the transaction price.')
       : invalidFinancing
-        ? copy('Total cicilan belum menutup harga barang. Periksa kembali nominal cicilan atau masukkan potongan promo.',
+        ? copy('Uang muka dan total cicilan belum cukup untuk membayar barang ini. Cek jumlah cicilan atau potongan di penawaranmu.',
           'The installments do not cover the item price. Check the installment amount or enter a promotional discount.')
         : quote?.kind === 'below_minimum'
-          ? copy(`Minimum transaksi untuk tenor ini adalah ${money(quote.minimumMinor.toString(), list.currency)}.`,
+          ? copy(`Untuk lama cicilan ini, harga belinya minimal ${money(quote.minimumMinor.toString(), list.currency)}.`,
             `The minimum transaction for this term is ${money(quote.minimumMinor.toString(), list.currency)}.`)
-          : quote?.kind === 'manual_required'
-            ? copy('Masukkan cicilan aktual atau pilih bunga simulasi di bawah Promo dan biaya.',
-              'Enter the actual installment or choose a simulation rate under Promotions and fees.')
-            : null;
+          : quote?.kind === 'unsupported'
+            ? copy('Perkiraan untuk pilihan ini belum tersedia. Isi cicilan dari penawaranmu.', 'We don’t have an estimate for this option. Enter the installment from your offer.')
+            : quote?.kind === 'manual_required'
+              ? copy('Isi cicilan dari penawaran, atau masukkan bunga perkiraan di bagian Promo dan biaya.',
+                'Enter the installment from your offer or enter an interest rate under Promotions and fees.')
+              : null;
 
   const missingLabels: Record<string, [string, string]> = {
     monthlyIncome: ['Penghasilan bulanan', 'Monthly income'],
-    monthlyExpenses: ['Kebutuhan rutin', 'Monthly expenses'],
-    monthlyDebtPayments: ['Kewajiban cicilan', 'Debt payments'],
+    monthlyExpenses: ['Pengeluaran bulanan', 'Monthly expenses'],
+    monthlyDebtPayments: ['Cicilan dan utang yang masih dibayar', 'Debt payments'],
     monthlySavings: ['Target tabungan', 'Monthly savings'],
     availableCash: ['Uang tersedia sekarang', 'Available cash'],
-    protectedReserve: ['Dana cadangan', 'Emergency reserve'],
-    incomeStability: ['Stabilitas penghasilan', 'Income stability'],
+    protectedReserve: ['Dana darurat yang disisihkan', 'Emergency reserve'],
+    incomeStability: ['Keteraturan penghasilan', 'Income stability'],
     purchasePrice: ['Harga pembelian', 'Purchase price'],
     paymentMethod: ['Rencana pembayaran', 'Payment method'],
     downPayment: ['Uang muka (isi 0 jika tanpa DP)', 'Down payment (enter 0 if none)'],
     monthlyPayment: ['Nominal cicilan per bulan', 'Monthly installment'],
-    installmentMonths: ['Tenor cicilan', 'Installment duration'],
-    validInstallmentTerms: ['Nominal dan tenor yang valid', 'Valid installment terms'],
+    installmentMonths: ['Lama cicilan', 'Installment duration'],
+    validInstallmentTerms: ['Nominal dan lama cicilan yang sesuai', 'Valid installment terms'],
   };
 
   const purchaseFields = new Set([
@@ -399,7 +402,7 @@ export function GuidedPurchaseDecisionV2({
               ? (localizedQuestion ? copy(...localizedQuestion.prompt) : question.prompt)
               : detail
                 ? copy(detail.prompt[0], detail.prompt[1])
-                : copy('Kenapa kamu ingin beli barang ini?', 'Why do you want to buy this?')}
+                : copy('Kenapa kamu mau beli barang ini?', 'Why do you want to buy this?')}
           </h3>
           <div className="decision-v2-options decision-v2-motivations">
             {question
@@ -441,10 +444,10 @@ export function GuidedPurchaseDecisionV2({
       {assessment && explanation && (
         <section className="decision-v2-section decision-v2-assessment">
           <section className="decision-v2-group decision-v2-recommendation">
-            <p className="decision-v2-step">{copy('Hasil pertimbangan', 'Purchase assessment')}</p>
-            <h3 ref={heading} tabIndex={-1} lang="id">{explanation.title}</h3>
-            <h4>{copy('Saran untuk kamu', 'What you can do next')}</h4>
-            <p lang="id">{explanation.action}</p>
+            <h3 ref={heading} tabIndex={-1}>{explanation.title}</h3>
+            {explanation.primaryReason && <p>{explanation.primaryReason}</p>}
+            <h4>{copy('Langkah berikutnya', 'What you can do next')}</h4>
+            <p>{explanation.action}</p>
 
             {engine.financial && !loading && !profileError && (() => {
               const f = engine.financial;
@@ -462,15 +465,19 @@ export function GuidedPurchaseDecisionV2({
 
               if (f.monthlySurplus !== null && f.monthlySurplus < 0) {
                 insights.push(l(
-                  `Pengeluaran dan alokasi bulananmu melebihi penghasilan sebesar ${rp(Math.abs(f.monthlySurplus))}.`,
+                  `Pengeluaran dan uang yang kamu sisihkan tiap bulan melebihi penghasilan sebesar ${rp(Math.abs(f.monthlySurplus))}.`,
                   `Your monthly expenses and allocations exceed your income by ${rp(Math.abs(f.monthlySurplus))}.`,
                 ));
               }
 
               if (f.remainingCash !== null && f.remainingCash < 0) {
                 insights.push(l(
-                  `Kamu masih membutuhkan ${rp(Math.abs(f.remainingCash))} untuk memenuhi pembayaran awal.`,
-                  `You need another ${rp(Math.abs(f.remainingCash))} to cover the initial payment.`,
+                  method === 'cash'
+                    ? `Uang yang bisa kamu pakai untuk bayar tunai masih kurang ${rp(Math.abs(f.remainingCash))}.`
+                    : `Uang yang bisa kamu pakai untuk uang muka masih kurang ${rp(Math.abs(f.remainingCash))}.`,
+                  method === 'cash'
+                    ? `You’re ${rp(Math.abs(f.remainingCash))} short of what you need to pay in cash.`
+                    : `You’re ${rp(Math.abs(f.remainingCash))} short of what you need for the down payment.`,
                 ));
               }
 
@@ -481,8 +488,8 @@ export function GuidedPurchaseDecisionV2({
               ) {
                 const shortfall = rp(Math.abs(f.remainingMonthlySurplus));
                 insights.push(f.estimated
-                  ? l(`Simulasi ini menunjukkan perkiraan kekurangan anggaran bulanan sebesar ${shortfall}.`,
-                    `This simulation shows a projected monthly budget shortfall of ${shortfall}.`)
+                  ? l(`Dengan perkiraan ini, uangmu bisa kurang ${shortfall} tiap bulan.`,
+                    `At this estimate, you could be ${shortfall} short each month.`)
                   : l(`Cicilan ini membuat anggaran bulananmu kurang ${shortfall}.`,
                     `This installment creates a monthly budget shortfall of ${shortfall}.`));
               }
@@ -510,12 +517,12 @@ export function GuidedPurchaseDecisionV2({
 
           {loading ? (
             <p role="status" className="hint">
-              {copy('Memeriksa profil finansialmu…', 'Checking your financial profile…')}
+              {copy('Memuat data keuanganmu…', 'Loading your budget details…')}
             </p>
           ) : profileError ? (
             <div className="decision-v2-group">
               <p role="alert">
-                {copy('Profil finansial belum bisa dimuat. Hasil pertimbangan tetap tersedia.', 'Your financial profile could not be loaded. Your purchase assessment is still available.')}
+                {copy('Data keuanganmu belum bisa dimuat. Kamu masih bisa melihat hasil dari jawabanmu.', 'We couldn’t load your budget details. You can still see what your answers suggest.')}
               </p>
               <button
                 type="button"
@@ -528,7 +535,11 @@ export function GuidedPurchaseDecisionV2({
 
           {isIDR && (
             <section className="decision-v2-group decision-v2-payment">
-              <h4>{copy('Rencana pembayaran', 'Payment plan')}</h4>
+              <h4>{copy('Cek cara bayar', 'Check your payment plan')}</h4>
+              <p className="hint">{copy(
+                'Setelah melihat alasan belinya, sekarang cek apakah cara bayarnya sesuai anggaranmu.',
+                'Now that you’ve looked at why you want it, check whether the payment fits your budget.',
+              )}</p>
               <div className="decision-v2-payment-fields" data-installment={method === 'installment'}>
 
               {fixedPrice === null && (
@@ -547,7 +558,7 @@ export function GuidedPurchaseDecisionV2({
               )}
 
               <label className="decision-v2-field">
-                {copy('Rencana pembayaran', 'Payment method')}
+                {copy('Cara bayar', 'Payment method')}
                 <select
                   value={method}
                   onChange={event =>
@@ -557,7 +568,7 @@ export function GuidedPurchaseDecisionV2({
                   }
                 >
                   <option value="unknown">
-                    {copy('Belum menentukan', 'Undecided')}
+                    {copy('Belum tahu', 'Undecided')}
                   </option>
                   <option value="cash">{copy('Tunai', 'Cash')}</option>
                   <option value="installment">{copy('Cicilan', 'Installments')}</option>
@@ -587,7 +598,7 @@ export function GuidedPurchaseDecisionV2({
                   {[
                     {
                       label: language === 'id'
-                        ? 'Uang bebas per bulan'
+                        ? 'Uang tersisa tiap bulan sebelum beli'
                         : 'Monthly disposable income',
                       value: engine.financial.monthlySurplus,
                     },
@@ -599,7 +610,7 @@ export function GuidedPurchaseDecisionV2({
                     },
                     {
                       label: language === 'id'
-                        ? 'Sisa uang tersedia'
+                        ? 'Sisa uang tunai setelah bayar'
                         : 'Remaining available cash',
                       value: engine.financial.remainingCash,
                     },
@@ -631,17 +642,21 @@ export function GuidedPurchaseDecisionV2({
                 <>
                   <h4 className="decision-v2-profile-complete">
                     <ShieldCheck size={19} aria-hidden="true" />
-                    {copy('Data Profil Finansial Lengkap', 'Financial Profile Complete')}
+                    {copy('Data keuanganmu lengkap', 'Financial Profile Complete')}
                   </h4>
                 </>
               ) : (
                 <>
                   <h4 className="decision-v2-profile-incomplete">
-                    {copy('Profil finansial belum lengkap', 'Financial profile incomplete')}
+                    {copy('Data keuanganmu belum lengkap', 'Your budget details are incomplete')}
                   </h4>
+                  <p className="hint">{copy(
+                    'Kamu tetap bisa melihat alasan belinya. Lengkapi data untuk mengecek apakah pembelian ini sesuai anggaranmu.',
+                    'You can still review why you want the item. Add the missing details to check whether it fits your budget.',
+                  )}</p>
                   <a href="/account?section=financial-profile" target="_blank" rel="noopener noreferrer"
                     onClick={() => { openedProfileEditor.current = true; }}>
-                    {copy('Perbarui profil', 'Update profile')}
+                    {copy('Lengkapi profil keuangan', 'Update profile')}
                   </a>
                 </>
               )}
@@ -660,21 +675,20 @@ export function GuidedPurchaseDecisionV2({
           )}
 
           <details className="decision-v2-details">
-            <summary>{copy('Rincian penilaian', 'Assessment details')}</summary>
+            <summary>{copy('Lihat rincian', 'Assessment details')}</summary>
 
-            {explanation.financialNotice && <p className="hint" lang="id">{explanation.financialNotice}</p>}
+            {explanation.financialNotice && <p className="hint">{explanation.financialNotice}</p>}
             {!loading && !profileError && isIDR && missingProfile.length > 0 && <p className="hint">
               {copy('Data profil yang belum tersedia', 'Missing profile information')}{' '}
               <span>{missingProfile.map(missingLabel).join(', ')}</span>
             </p>}
-            <ul className="decision-reasons" lang="id">
-              {explanation.reasons.map(reason => <li key={reason}>{reason}</li>)}
-              {explanation.financialReasons.length > 0 &&
-                !(engine.financial?.estimated && engine.financial.status === 'affordable') &&
-                explanation.financialReasons.map(reason => <li key={reason}>{reason}</li>)}
+            <ul className="decision-reasons">
+              {[...new Set([...explanation.reasons, ...explanation.financialReasons])]
+                .filter(reason => reason !== explanation.primaryReason)
+                .map(reason => <li key={reason}>{reason}</li>)}
             </ul>
             {estimateResult?.upper && <p className="hint">
-              {copy('Kesiapan disimulasikan dengan cicilan tertinggi dalam rentang.', 'Readiness uses the upper installment estimate.')}
+              {copy('Cek anggaran memakai angka cicilan tertinggi dalam perkiraan ini.', 'The budget check uses the highest installment in this estimate.')}
             </p>}
 
             {Object.entries(assessment.behavioral.scores)
