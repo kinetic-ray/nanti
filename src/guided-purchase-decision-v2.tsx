@@ -20,7 +20,8 @@ import {
 import { decisionQuestionCopy, purchaseReasons, reasonDetails } from './decision-question-copy.js';
 import { useDecisionEngine } from './use-decision-engine.js';
 import { useLocale } from './locale.js';
-import { api } from './api.js';
+import { api, financialProfileFreshness, financialProfilePath, onFinancialProfileChange,
+  privateReadValidUntil } from './api.js';
 import { ProductMedia } from './visual.js';
 import { CreditProjectionPanel } from './credit-projection.js';
 import { CreditFinancingFields, financingSelection, initialFinancing } from './credit-financing.js';
@@ -160,7 +161,7 @@ export function GuidedPurchaseDecisionV2({
   const [profile, setProfile] =
     useState<FinancialProfileSource | null>(null);
 
-  const [loading, setLoading] = useState(true);
+  const [loadingProfile, setLoading] = useState(true);
   const [profileError, setProfileError] = useState(false);
   const [reason, setReason] = useState<(typeof purchaseReasons)[number]>();
   const [previousAnswer, setPreviousAnswer] = useState<DecisionAnswer>();
@@ -170,10 +171,14 @@ export function GuidedPurchaseDecisionV2({
   const [estimate, setEstimate] = useState('');
   const [financing, setFinancing] = useState(initialFinancing);
   const [refresh, setRefresh] = useState(0);
+  const [profileRead, setProfileRead] = useState({ refresh: -1, validUntil: 0 });
   const heading = useRef<HTMLHeadingElement>(null);
   const openedProfileEditor = useRef(false);
 
   const isIDR = list.currency === 'IDR';
+  const profileExpired = profileRead.refresh === refresh && profileRead.validUntil > 0 &&
+    profileRead.validUntil <= Date.now();
+  const loading = isIDR && (loadingProfile || profileRead.refresh !== refresh || profileExpired);
   const totalMinor = item.priceMinor === null
     ? null
     : BigInt(item.priceMinor) * BigInt(item.quantity);
@@ -298,21 +303,28 @@ export function GuidedPurchaseDecisionV2({
     missingLabels[field]?.[language === 'id' ? 0 : 1] ?? field;
 
   useEffect(() => {
+    if (!isIDR) return;
     const controller = new AbortController();
 
     setLoading(true);
     setProfileError(false);
 
     void api<FinancialProfileSource>(
-      '/account/financial-profile',
-      { signal: controller.signal },
+      financialProfilePath,
+      { signal: controller.signal, reuse: refresh > 0 ? 'refresh' : 'fresh' },
     )
       .then(value => {
-        if (!controller.signal.aborted) setProfile(value);
+        if (controller.signal.aborted) return;
+        setProfile(value);
+        setProfileRead({
+          refresh,
+          validUntil: privateReadValidUntil(financialProfilePath) || Date.now() + financialProfileFreshness,
+        });
       })
       .catch(() => {
         if (!controller.signal.aborted) {
           setProfile(null);
+          setProfileRead({ refresh, validUntil: 0 });
           setProfileError(true);
         }
       })
@@ -321,7 +333,11 @@ export function GuidedPurchaseDecisionV2({
       });
 
     return () => controller.abort();
-  }, [refresh]);
+  }, [refresh, isIDR]);
+
+  useEffect(() => {
+    if (next.status === 'complete' && profileExpired) setRefresh(value => value + 1);
+  }, [next.status, profileExpired]);
 
   const detail = reason && (reason.id === 'upgrade' || reason.id === 'interest')
     ? reasonDetails[reason.id]
@@ -337,18 +353,27 @@ export function GuidedPurchaseDecisionV2({
   }, [step, next.status]);
 
   useEffect(() => {
+    if (!isIDR) return;
+    const unsubscribe = onFinancialProfileChange(() => {
+      openedProfileEditor.current = false;
+      setRefresh(value => value + 1);
+    });
     const refreshAfterEdit = () => {
-      if (!openedProfileEditor.current || document.visibilityState !== 'visible') return;
+      if (document.visibilityState !== 'visible') return;
+      const expired = next.status === 'complete' && profileRead.refresh === refresh &&
+        profileRead.validUntil > 0 && profileRead.validUntil <= Date.now();
+      if (!openedProfileEditor.current && !expired) return;
       openedProfileEditor.current = false;
       setRefresh(value => value + 1);
     };
     window.addEventListener('focus', refreshAfterEdit);
     document.addEventListener('visibilitychange', refreshAfterEdit);
     return () => {
+      unsubscribe();
       window.removeEventListener('focus', refreshAfterEdit);
       document.removeEventListener('visibilitychange', refreshAfterEdit);
     };
-  }, []);
+  }, [isIDR, next.status, profileRead, refresh]);
 
   function restart() {
     engine.restart();

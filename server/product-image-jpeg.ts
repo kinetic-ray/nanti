@@ -1,4 +1,3 @@
-import sharp from 'sharp';
 import { boundedJpeg } from './tokopedia-metadata.js';
 
 export async function compressProductImage(bytes: Buffer, allowRasterFormats = false): Promise<Buffer | null> {
@@ -9,6 +8,7 @@ export async function compressProductImage(bytes: Buffer, allowRasterFormats = f
   const format = jpeg ? 'jpeg' : png ? 'png' : webp ? 'webp' : null;
   if (!format || (!allowRasterFormats && format !== 'jpeg')) return null;
   try {
+    const { default: sharp } = await import('sharp');
     const image = sharp(bytes, { limitInputPixels: 1600 * 1600, failOn: 'warning' }).autoOrient();
     const metadata = await image.metadata();
     if (metadata.format !== format || metadata.width > 1600 || metadata.height > 1600 || (metadata.pages ?? 1) > 1) return null;

@@ -94,7 +94,12 @@ export function accountRoutes(accounts: Accounts, providers: OAuthProviders, sec
   }
   async function resolveOwner(req: Request, res: Response, bootstrap: boolean) {
     const current = await session(req);
-    if (current) return { id: current.userId, guest: false };
+    if (current) {
+      if (bootstrap || (req.method === 'GET' && /^\/wishlists\/[^/]+\/?$/u.test(req.path))) {
+        res.set('X-Nanti-Session-Scope', tokenHash(current.tokenHash));
+      }
+      return { id: current.userId, guest: false };
+    }
     if (req.cookies[sessionCookie] !== undefined) {
       if (!bootstrap) return null;
       clearSession(res);
@@ -181,6 +186,10 @@ export function accountRoutes(accounts: Accounts, providers: OAuthProviders, sec
       canAccessCreatorStudio: Boolean(account.creatorProfile),
       recentlyVerified: recentSession(current), import: pending ? await accounts.importSummary(current.userId, pending) : null,
     } : null };
+    if (account && current) {
+      res.set('X-Nanti-Session-Scope', tokenHash(current.tokenHash));
+      res.set('X-Nanti-Session-Expires', String(current.expiresAt.getTime()));
+    }
     res.json(response);
   });
   api.post('/:provider/start', limit, async (req, res) => {

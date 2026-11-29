@@ -117,7 +117,7 @@ try {
   await recoveryImage.evaluate(image => image.decode());
   assert.match(await recoveryImage.getAttribute('src'), /\/uploaded-image\?v=/u);
   await recoveryCard.getByRole('button', { name: recoverableName, exact: true }).click();
-  const questionnaire = page.getByRole('dialog', { name: 'Bantu putuskan beli', exact: true });
+  const questionnaire = page.getByRole('dialog', { name: 'Pertimbangkan beli', exact: true });
   const questionnairePhoto = questionnaire.locator('.product-media img');
   await questionnairePhoto.waitFor({ state: 'visible' });
   await questionnairePhoto.evaluate(image => image.decode());
