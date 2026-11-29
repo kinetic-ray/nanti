@@ -9,6 +9,7 @@ import {
   resolveBehavioralDecision,
   validateDecisionSession,
   adaptFinancialProfile,
+  adaptResilienceExpenses,
   assessFinancialReadiness,
   combineAssessments,
   buildExplanation,
@@ -18,11 +19,13 @@ import {
   type PurchaseTerms,
 } from '../shared/decision-engine/index.js';
 import { projectCredit } from '../shared/decision-engine/credit-projection.js';
+import { assessFinancialResilience } from '../shared/decision-engine/financial-resilience.js';
 
 type DecisionEngineOptions = {
   profile: FinancialProfileSource | null;
   purchase: PurchaseTerms | null;
   language?: 'id' | 'en';
+  estimatedPrice?: boolean;
   credit?: Omit<Parameters<typeof projectCredit>[0], 'profile'>;
   lowerRepaymentMinor?: bigint;
 };
@@ -31,6 +34,7 @@ export function useDecisionEngine({
   profile,
   purchase,
   language = 'id',
+  estimatedPrice,
   credit,
   lowerRepaymentMinor,
 }: DecisionEngineOptions) {
@@ -68,10 +72,14 @@ export function useDecisionEngine({
   }, [behavioral, financialInput, purchase]);
 
   const assessment = useMemo(() => {
-    if (!behavioral || !financial) return null;
+    if (!behavioral || !financial || !purchase) return null;
 
-    return combineAssessments(behavioral, financial);
-  }, [behavioral, financial]);
+    const resilience = assessFinancialResilience(financialInput, purchase, financial, {
+      expenses: adaptResilienceExpenses(profile?.expenses ?? null),
+      estimatedPrice,
+    });
+    return combineAssessments(behavioral, financial, resilience);
+  }, [behavioral, financial, financialInput, purchase, profile, estimatedPrice]);
 
   const explanation = useMemo(
     () => assessment ? buildExplanation(assessment, language) : null,

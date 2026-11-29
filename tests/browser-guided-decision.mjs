@@ -143,6 +143,23 @@ try {
   const impact = decision.locator('.decision-v2-financial-impact');
   assert.match(await impact.innerText(), /Estimated total payment\s+IDR\s+1,000,001\.00/);
   assert.match(await impact.innerText(), /1,999,999\.00/);
+  financialProfile = {
+    ...profile,
+    income: { ...profile.income, items: [{ monthlyNet: '3000000' }] },
+    readiness: { ...profile.readiness, availableCash: '1600000' },
+  };
+  await button('Refresh data').click();
+  await decision.getByRole('heading', { name: 'Best to wait', exact: true }).waitFor();
+  const resilienceReason = decision.getByText(
+    'After paying, you could have little money left for essentials and unexpected expenses.',
+    { exact: true },
+  );
+  assert.equal(await resilienceReason.count(), 1);
+  assert.equal(await decision.getByText('Based on your profile, this payment leaves some funds available.').count(), 0);
+  financialProfile = profile;
+  await button('Refresh data').click();
+  await decision.getByRole('heading', { name: 'Worth buying', exact: true }).waitFor();
+  assert.equal(await resilienceReason.count(), 0);
   await payment.selectOption('installment');
   const provider = decision.getByLabel('Financing provider');
   const tier = decision.getByLabel('Account tier');

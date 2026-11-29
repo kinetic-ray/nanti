@@ -8,6 +8,7 @@ import {
 } from '../shared/decision-engine/index.js';
 import { estimateCredit } from '../shared/decision-engine/credit-estimation.js';
 import { creditProviders } from '../shared/decision-engine/credit-rate-registry.js';
+import { assessFinancialResilience } from '../shared/decision-engine/financial-resilience.js';
 
 const stable: FinancialInput = {
   monthlyIncome: 12_000_000,
@@ -113,7 +114,8 @@ function evaluate(scenario: Scenario) {
       method: 'installment', price, downPayment: 0, monthlyPayment: null, months: 6, estimated: true,
     })).toMatchObject({ status: 'insufficient_data', totalPurchaseCost: null });
   }
-  return combineAssessments(behavioral, assessFinancialReadiness(profile, terms));
+  const readiness = assessFinancialReadiness(profile, terms);
+  return combineAssessments(behavioral, readiness, assessFinancialResilience(profile, terms, readiness));
 }
 
 function scenarioById(id: string): Scenario {

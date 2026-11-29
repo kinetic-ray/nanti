@@ -236,6 +236,7 @@ export function GuidedPurchaseDecisionV2({
     profile: isIDR && !loading ? profile : null,
     purchase,
     language,
+    estimatedPrice: fixedPrice === null,
     credit: isIDR && method === 'installment' ? {
       currency: list.currency,
       cashPriceMinor,
@@ -471,6 +472,7 @@ export function GuidedPurchaseDecisionV2({
           <section className="decision-v2-group decision-v2-recommendation">
             <h3 ref={heading} tabIndex={-1}>{explanation.title}</h3>
             {explanation.primaryReason && <p>{explanation.primaryReason}</p>}
+            {explanation.resilienceNotice && <p>{explanation.resilienceNotice}</p>}
             <h4>{copy('Langkah berikutnya', 'What you can do next')}</h4>
             <p>{explanation.action}</p>
 
@@ -496,14 +498,15 @@ export function GuidedPurchaseDecisionV2({
               }
 
               if (f.remainingCash !== null && f.remainingCash < 0) {
-                insights.push(l(
-                  method === 'cash'
-                    ? `Uang yang bisa kamu pakai untuk bayar tunai masih kurang ${rp(Math.abs(f.remainingCash))}.`
-                    : `Uang yang bisa kamu pakai untuk uang muka masih kurang ${rp(Math.abs(f.remainingCash))}.`,
-                  method === 'cash'
-                    ? `You’re ${rp(Math.abs(f.remainingCash))} short of what you need to pay in cash.`
-                    : `You’re ${rp(Math.abs(f.remainingCash))} short of what you need for the down payment.`,
-                ));
+                const shortfall = rp(Math.abs(f.remainingCash));
+                insights.push(method !== 'cash'
+                  ? l(`Uang yang bisa kamu pakai untuk uang muka masih kurang ${shortfall}.`,
+                    `You’re ${shortfall} short of what you need for the down payment.`)
+                  : assessment.resilience?.upfrontPaymentEvidence === 'provisional' ? l(
+                    `Dengan perkiraan harga ini, uang tunai bisa kurang ${shortfall}.`,
+                    `At this estimated price, you could be ${shortfall} short in cash.`,
+                  ) : l(`Uang yang bisa kamu pakai untuk bayar tunai masih kurang ${shortfall}.`,
+                    `You’re ${shortfall} short of what you need to pay in cash.`));
               }
 
               if (
@@ -521,6 +524,7 @@ export function GuidedPurchaseDecisionV2({
 
               if (
                 !f.estimated && f.status === 'affordable' &&
+                !assessment.resilience?.finding &&
                 f.remainingCash !== null &&
                 f.remainingCash > 0
               ) {
