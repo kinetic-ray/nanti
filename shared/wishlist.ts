@@ -1,3 +1,5 @@
+import type { ProductPreferenceCategory, ProductPreferences } from './product-preferences.js';
+
 export const currencies = ['USD', 'THB', 'EUR', 'GBP', 'CAD', 'AUD', 'SGD', 'MYR', 'IDR'] as const;
 export type Currency = typeof currencies[number];
 // priceMinor is stored as a signed 32-bit integer in Prisma/MySQL.
@@ -14,7 +16,13 @@ export type ItemSaveInput = ItemWriteInput & {
   tokopediaProductUrl?: string;
   tokopediaImage?: { url: string; proof: string };
 };
-export type Item = ItemInput & { id: string; imageRecoveryDisabled?: true; hasStoredPhoto?: true };
+export type Item = ItemInput & {
+  id: string;
+  imageRecoveryDisabled?: true;
+  hasStoredPhoto?: true;
+  productPreferenceCategory?: ProductPreferenceCategory;
+  productPreferences?: ProductPreferences;
+};
 export type Wishlist = WishlistSummary & {
   items: Item[];
   totalMinor: string;

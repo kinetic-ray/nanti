@@ -59,6 +59,7 @@ async function product(name, price, quantity) {
   if (price) await form.getByLabel(/Harga satuan/).fill(price);
   await form.getByLabel('Jumlah', { exact: true }).fill(String(quantity));
   await button(form, 'Simpan produk').click();
+  await button(dialog('Barang sudah ditambahkan!'), 'Nanti aja').click();
   await shown(page.getByRole('heading', { name, exact: true }));
 }
 async function budget(form, available) {

@@ -1,6 +1,8 @@
 import { Prisma } from './generated/prisma/client.js';
 import type { PrismaClient } from './generated/prisma/client.js';
 import { currencies } from '../shared/wishlist.js';
+import { normalizePreferenceCategory } from '../shared/product-preferences.js';
+import { productPreferenceInput } from './product-preferences.js';
 import type { WishlistRepository } from './wishlist.js';
 import { getOrCreateProductIdentity, notifyNewProduct } from './catalog-ingestion.js';
 import { authorizedOwner, lockOwner, prepareOwner } from './prisma-accounts.js';
@@ -9,6 +11,9 @@ import { attachProductImage, mysqlImageId, newMysqlImageKey, writeProductImage }
 
 const summary = { id: true, name: true, currency: true } as const;
 const item = { id: true, name: true, url: true, priceMinor: true, quantity: true, imageKey: true, sellerName: true } as const;
+const privateItem = { ...item, productPreferences: true,
+  productIdentity: { select: { recommendation: { select: { category: true, published: true, archivedAt: true } } } },
+} as const;
 // An empty reference records a deliberate removal without creating an image row.
 const removedImage = '';
 
@@ -22,6 +27,18 @@ function mapSummary<T extends { id: string; name: string; currency: string }>(ro
   return { ...row, currency };
 }
 
+function mapPrivateItem({ productPreferences, productIdentity, ...item }: Prisma.ItemGetPayload<{ select: typeof privateItem }>) {
+  const preferences = productPreferences ? productPreferenceInput.safeParse(productPreferences) : undefined;
+  const recommendation = productIdentity?.recommendation;
+  const category = recommendation?.published && recommendation.archivedAt === null
+    ? normalizePreferenceCategory(recommendation.category) : undefined;
+  return {
+    ...item,
+    ...(preferences?.success && { productPreferences: preferences.data }),
+    ...(category && { productPreferenceCategory: category }),
+  };
+}
+
 export function prismaWishlists(db: PrismaClient): WishlistRepository {
   return {
     async list(ownerId) {
@@ -30,14 +47,17 @@ export function prismaWishlists(db: PrismaClient): WishlistRepository {
       });
       return rows.map(mapSummary);
     },
-    async find(ownerId, id, includeAttachedImages) {
-      const row = await db.wishlist.findFirst({
-        where: { id, dataOwner: authorizedOwner(ownerId) },
-        select: { ...summary, ownerId: true, items: { select: item, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] } },
-      });
+    async find(ownerId, id, options) {
+      const where = { id, dataOwner: authorizedOwner(ownerId) };
+      const fields = { ...summary, ownerId: true } as const;
+      const orderBy: Prisma.ItemOrderByWithRelationInput[] = [{ createdAt: 'asc' }, { id: 'asc' }];
+      const row = options?.includeProductPreferences
+        ? await db.wishlist.findFirst({ where, select: { ...fields, items: { select: privateItem, orderBy } } })
+          .then(list => list && { ...list, items: list.items.map(mapPrivateItem) })
+        : await db.wishlist.findFirst({ where, select: { ...fields, items: { select: item, orderBy } } });
       if (!row) return null;
       const { ownerId: scopeId, items, ...rest } = row;
-      const missingKeys = includeAttachedImages ? items.filter(entry => entry.imageKey === null).map(entry => entry.id) : [];
+      const missingKeys = options?.includeAttachedImages ? items.filter(entry => entry.imageKey === null).map(entry => entry.id) : [];
       const attachments = missingKeys.length ? await db.productImage.findMany({
         where: { itemId: { in: missingKeys } }, select: { itemId: true },
       }) : [];
@@ -166,6 +186,15 @@ export function prismaWishlists(db: PrismaClient): WishlistRepository {
       if (!result) return false;
       await notifyNewProduct(db, result.identity).catch(() => console.error('Product notification write failed'));
       return true;
+    },
+    async updateProductPreferences(ownerId, wishlistId, id, preferences) {
+      return db.$transaction(async tx => {
+        if (!await lockPriceItem(tx, ownerId, wishlistId, id)) return false;
+        await tx.item.update({ where: { id }, data: {
+          productPreferences: preferences, productPreferencesUpdatedAt: new Date(),
+        }, select: { id: true } });
+        return true;
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
     },
     async removeItem(ownerId, wishlistId, id) {
       return (await db.item.deleteMany({ where: { wishlistId, id, wishlist: { dataOwner: authorizedOwner(ownerId) } } })).count > 0;

@@ -40,6 +40,7 @@ import { priceRoutes } from './price-routes.js';
 import type { Prices } from './prisma-prices.js';
 import type { FinancialProfileRepository } from './financial-profile.js';
 import { financialProfileRoutes } from './financial-profile-routes.js';
+import { productPreferenceInput } from './product-preferences.js';
 
 const uuid = z.uuid();
 const listName = z.string().trim().min(1, 'Enter a wishlist name.').max(100);
@@ -559,6 +560,13 @@ export function createApp({ repository, intelligence, prices, recommendationsDb,
       throw error;
     }
     res.sendStatus(204);
+  });
+  api.put('/wishlists/:listId/items/:itemId/preferences', async (req, res) => {
+    const listId = uuid.parse(req.params.listId);
+    const itemId = uuid.parse(req.params.itemId);
+    const preferences = productPreferenceInput.parse(req.body);
+    if (!await repository.updateProductPreferences?.(res.locals.ownerId, listId, itemId, preferences)) return notFound(res);
+    res.json(preferences);
   });
   api.delete('/wishlists/:listId/items/:itemId', async (req, res) => {
     const listId = uuid.parse(req.params.listId);
