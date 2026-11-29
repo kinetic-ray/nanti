@@ -504,6 +504,108 @@ function hasEnoughEvidence(
   return true;
 }
 
+function adaptiveQuestions(
+  session: DecisionSession,
+  motivation: MotivationId,
+  safetyConfirmed: boolean,
+): QuestionId[] {
+  const answer = (id: QuestionId) => getAnswer(session, id);
+  const questions: QuestionId[] = [];
+
+  switch (motivation) {
+    case 'replacement':
+      questions.push('condition');
+      if (answer('condition') === 'unsafe') questions.push('safety_detail');
+      if (answer('condition') === 'uncomfortable' || answer('condition') === 'problematic') {
+        questions.push('problem_frequency');
+      }
+      if (answer('condition') === 'problematic') {
+        questions.push('repair');
+        if (answer('repair') === 'yes') questions.push('repair_willingness');
+      }
+      if (answer('condition') === 'good') questions.push('additional_benefit');
+      if (answer('condition') === 'broken') questions.push('alternatives');
+      if (!safetyConfirmed) questions.push('delay_consequence');
+      break;
+    case 'functional':
+      questions.push('impact', 'ownership');
+      if (answer('ownership') === 'insufficient') {
+        questions.push('condition');
+        if (answer('condition') === 'unsafe') questions.push('safety_detail');
+        questions.push('alternatives');
+      }
+      if (answer('ownership') === 'adequate' || answer('ownership') === 'multiple') {
+        questions.push('additional_benefit');
+      }
+      if (!safetyConfirmed) questions.push('delay_consequence');
+      break;
+    case 'comfort_safety':
+      questions.push('comfort_safety');
+      if (answer('comfort_safety') === 'safety' || answer('comfort_safety') === 'both') {
+        questions.push('safety_detail');
+      }
+      if (answer('comfort_safety') === 'discomfort') questions.push('problem_frequency');
+      if (answer('comfort_safety') === 'comfort') questions.push('usage_frequency');
+      break;
+    case 'personal_satisfaction':
+      questions.push('personal_value');
+      if (answer('personal_value') === 'reward') {
+        questions.push('reward_meaning', 'reward_planning');
+      } else {
+        questions.push('desire_duration');
+      }
+      break;
+    case 'hobby_collection':
+      questions.push('hobby_activity', 'desire_duration');
+      if (answer('hobby_activity') === 'new' || answer('hobby_activity') === 'returning') {
+        questions.push('hobby_experience');
+      }
+      break;
+    case 'gift':
+      questions.push('gift_fit', 'gift_timing');
+      break;
+    case 'external_influence': {
+      questions.push('external_trigger', 'desire_duration');
+      const trigger = answer('external_trigger');
+      if (answer('desire_duration') !== 'long_term') {
+        if (trigger === 'promotion') questions.push('promotion_dependency');
+        if (trigger === 'social') questions.push('social_influence');
+        if (trigger === 'scarcity') questions.push('scarcity');
+      }
+      questions.push('impact');
+      if (answer('impact') === 'disruption') questions.push('delay_consequence');
+      if (answer('impact') === 'personal') questions.push('personal_value');
+      break;
+    }
+    case 'unclear':
+      questions.push('impact', 'desire_duration');
+      if (answer('impact') === 'disruption') questions.push('delay_consequence');
+      if (answer('impact') === 'personal') questions.push('personal_value');
+      break;
+  }
+
+  return questions;
+}
+
+function getAdaptiveQuestion(session: DecisionSession, motivation: MotivationId): DecisionQuestion | undefined {
+  const conflict = getUnresolvedConflicts(session)
+    .map(getClarificationQuestion)
+    .find(question => getAnswer(session, question.id) === undefined);
+  if (conflict) return conflict;
+
+  const safetyConfirmed = getAnswer(session, 'clarify_safety') === 'yes' ||
+    hasActiveFlag(buildEvidence(session), 'safety_confirmed');
+  const candidates = adaptiveQuestions(session, motivation, safetyConfirmed);
+  if (safetyConfirmed && !candidates.includes('alternatives')) candidates.push('alternatives');
+  if (getAnswer(session, 'delay_consequence') === 'unknown') candidates.push('need_timing');
+  candidates.push('product_fit');
+  const fit = getAnswer(session, 'product_fit');
+  if (fit === 'unknown' || fit === 'partial' || fit === 'excessive') candidates.push('quality');
+
+  const next = candidates.find(id => getAnswer(session, id) === undefined);
+  return next === undefined ? undefined : getQuestion(next);
+}
+
 export function getNextQuestion(
   session: DecisionSession,
 ): BranchingResult {
@@ -532,6 +634,11 @@ export function getNextQuestion(
     question,
     answeredCount,
   });
+
+  if (session.routing === 'adaptive' && !session.motivation.secondary) {
+    const question = getAdaptiveQuestion(session, session.motivation.primary);
+    return question ? next(question) : complete();
+  }
 
   // One clarification per session.
   // It may be asked immediately, including as question nine.

@@ -11,12 +11,13 @@ import {
 } from 'lucide-react';
 import type { Item, Wishlist } from '../shared/wishlist.js';
 import {
-  motivationOptions,
+  type DecisionAnswer,
   priceMinorToRupiah,
   type MotivationId,
   type FinancialProfileSource,
   type PurchaseTerms,
 } from '../shared/decision-engine/index.js';
+import { decisionQuestionCopy, purchaseReasons, reasonDetails } from './decision-question-copy.js';
 import { useDecisionEngine } from './use-decision-engine.js';
 import { useLocale } from './locale.js';
 import { api } from './api.js';
@@ -35,6 +36,16 @@ const motivationIcons = {
   external_influence: Tag,
   unclear: CircleHelp,
 } satisfies Record<MotivationId, LucideIcon>;
+
+function questionOption(id: string, label: string, Icon: LucideIcon, selected: boolean, select: () => void) {
+  return (
+    <button key={id} type="button" className="decision-v2-option" aria-pressed={selected} onClick={select}>
+      <span className="decision-v2-icon"><Icon aria-hidden="true" /></span>
+      <span className="decision-v2-option-copy">{label}</span>
+      <Check className="decision-v2-selected" aria-hidden="true" />
+    </button>
+  );
+}
 
 const answerIcons: Partial<Record<string, LucideIcon>> = {
   none: MinusCircle,
@@ -151,8 +162,8 @@ export function GuidedPurchaseDecisionV2({
 
   const [loading, setLoading] = useState(true);
   const [profileError, setProfileError] = useState(false);
-  const [primary, setPrimary] = useState<MotivationId | ''>('');
-  const [secondary, setSecondary] = useState<MotivationId | ''>('');
+  const [reason, setReason] = useState<(typeof purchaseReasons)[number]>();
+  const [previousAnswer, setPreviousAnswer] = useState<DecisionAnswer>();
   const [method, setMethod] =
     useState<'cash' | 'installment' | 'unknown'>('unknown');
 
@@ -309,9 +320,18 @@ export function GuidedPurchaseDecisionV2({
     return () => controller.abort();
   }, [refresh]);
 
+  const detail = reason && (reason.id === 'upgrade' || reason.id === 'interest')
+    ? reasonDetails[reason.id]
+    : undefined;
+  const question = next.status === 'question' ? next.question : null;
+  const localizedQuestion = question && decisionQuestionCopy[question.id];
+  const step = next.status === 'motivation_required'
+    ? (detail ? 2 : 1)
+    : engine.answeredCount + 1 + Number(Boolean(detail));
+
   useEffect(() => {
     heading.current?.focus();
-  }, [engine.answeredCount, next.status]);
+  }, [step, next.status]);
 
   useEffect(() => {
     const refreshAfterEdit = () => {
@@ -329,11 +349,26 @@ export function GuidedPurchaseDecisionV2({
 
   function restart() {
     engine.restart();
-    setPrimary('');
-    setSecondary('');
+    setReason(undefined);
+    setPreviousAnswer(undefined);
     setMethod('unknown');
     setEstimate('');
     setFinancing(initialFinancing);
+  }
+
+  function backToQuestion() {
+    const lastAnswer = engine.session.answers.at(-1);
+    if (lastAnswer) {
+      setPreviousAnswer(lastAnswer);
+      engine.back();
+    } else if (detail && engine.session.motivation) {
+      setPreviousAnswer({ questionId: 'reason_detail', optionId: engine.session.motivation.primary });
+      engine.back();
+    } else if (reason) {
+      setPreviousAnswer({ questionId: 'reason', optionId: reason.id });
+      setReason(undefined);
+      if (engine.session.motivation) engine.back();
+    }
   }
 
   function returnToProduct() {
@@ -356,122 +391,49 @@ export function GuidedPurchaseDecisionV2({
         </div>
       </div>
 
-      {next.status === 'motivation_required' && (
+      {next.status !== 'complete' && (
         <section className="decision-v2-section">
-          <p className="decision-v2-step">
-            {copy('Mulai dari alasanmu', 'Start with your reason')}
-          </p>
-
+          <p className="decision-v2-step">{copy('Pertanyaan', 'Question')} {step}</p>
           <h3 ref={heading} tabIndex={-1}>
-            {copy('Apa alasan utama kamu ingin membeli barang ini?', 'What’s your main reason for buying this?')}
+            {question
+              ? (localizedQuestion ? copy(...localizedQuestion.prompt) : question.prompt)
+              : detail
+                ? copy(detail.prompt[0], detail.prompt[1])
+                : copy('Kenapa kamu ingin beli barang ini?', 'Why do you want to buy this?')}
           </h3>
-
-          <div className="decision-v2-options decision-v2-motivations" lang="id">
-            {motivationOptions.map(option => {
-              const MotivationIcon = motivationIcons[option.id];
-              return (
-                <button
-                  type="button"
-                  key={option.id}
-                  aria-pressed={primary === option.id}
-                  className="decision-v2-option"
-                  onClick={() => {
-                    setPrimary(option.id);
-                    setSecondary('');
-                  }}
-                >
-                  <span className="decision-v2-icon"><MotivationIcon aria-hidden="true" /></span>
-                  <span className="decision-v2-option-copy">
-                    <strong>{option.label}</strong>
-                    <span>{option.description}</span>
-                  </span>
-                  <Check className="decision-v2-selected" aria-hidden="true" />
-                </button>
-              );
-            })}
+          <div className="decision-v2-options decision-v2-motivations">
+            {question
+              ? question.options.map(option => {
+                  const label = localizedQuestion?.options[option.id];
+                  const AnswerIcon = answerIcons[option.id] ?? CircleHelp;
+                  return questionOption(option.id, label ? copy(...label) : option.label, AnswerIcon,
+                    previousAnswer?.questionId === question.id && previousAnswer.optionId === option.id,
+                    () => {
+                      setPreviousAnswer(undefined);
+                      engine.answer(question.id, option.id);
+                    });
+                })
+              : detail
+                ? detail.options.map(([motivation, label]) =>
+                    questionOption(motivation, copy(label[0], label[1]), motivationIcons[motivation],
+                      previousAnswer?.questionId === 'reason_detail' && previousAnswer.optionId === motivation,
+                      () => {
+                        setPreviousAnswer(undefined);
+                        engine.selectMotivation({ primary: motivation });
+                      }))
+                : purchaseReasons.map(option => questionOption(option.id, copy(option.label[0], option.label[1]),
+                    option.motivation ? motivationIcons[option.motivation] : option.id === 'upgrade' ? TrendingUp : Sparkles,
+                    previousAnswer?.questionId === 'reason' && previousAnswer.optionId === option.id,
+                    () => {
+                      setReason(option);
+                      setPreviousAnswer(undefined);
+                      if (option.motivation) engine.selectMotivation({ primary: option.motivation });
+                    }))}
           </div>
 
-          {primary && (
-            <label className="decision-v2-field">
-              {copy('Alasan pendukung (opsional)', 'Supporting reason (optional)')}
-              <select
-                value={secondary}
-                onChange={event =>
-                  setSecondary(
-                    event.target.value as MotivationId | '',
-                  )
-                }
-              >
-                <option value="">{copy('Tidak ada', 'None')}</option>
-                {motivationOptions
-                  .filter(option =>
-                    option.id !== primary &&
-                    option.id !== 'unclear',
-                  )
-                  .map(option => (
-                    <option key={option.id} value={option.id} lang="id">
-                      {option.label}
-                    </option>
-                  ))}
-              </select>
-            </label>
-          )}
-
-          <button
-            type="button"
-            className="decision-v2-primary"
-            disabled={!primary}
-            onClick={() => {
-              if (!primary) return;
-              engine.selectMotivation(
-                secondary
-                  ? { primary, secondary }
-                  : { primary },
-              );
-            }}
-          >
-            {copy('Lanjut', 'Continue')}
-          </button>
-          <button type="button" className="decision-v2-back" onClick={returnToProduct}>
+          <button type="button" className="decision-v2-back" onClick={step === 1 ? returnToProduct : backToQuestion}>
             <ArrowLeft aria-hidden="true" />
-            {copy('Kembali ke produk', 'Back to product')}
-          </button>
-        </section>
-      )}
-
-      {next.status === 'question' && (
-        <section className="decision-v2-section">
-          <div className="decision-v2-question-meta">
-            <span className="decision-v2-step">{copy('Pertimbangan pembelian', 'Purchase considerations')}</span>
-            <span>{copy('Pertanyaan', 'Question')} {next.answeredCount}</span>
-          </div>
-
-          <h3 ref={heading} tabIndex={-1} lang="id">
-            {next.question.prompt}
-          </h3>
-
-          <div className="decision-v2-options" lang="id">
-            {next.question.options.map(option => {
-              const AnswerIcon = answerIcons[option.id] ?? CircleHelp;
-              return (
-                <button
-                  type="button"
-                  className="decision-v2-option"
-                  key={option.id}
-                  onClick={() => engine.answer(next.question.id, option.id)}
-                >
-                  <span className="decision-v2-icon" aria-hidden="true">
-                    <AnswerIcon />
-                  </span>
-                  <span className="decision-v2-option-copy">{option.label}</span>
-                </button>
-              );
-            })}
-          </div>
-
-          <button type="button" className="decision-v2-back" onClick={engine.back}>
-            <ArrowLeft aria-hidden="true" />
-            {copy('Kembali', 'Back')}
+            {step === 1 ? copy('Kembali ke produk', 'Back to product') : copy('Kembali', 'Back')}
           </button>
         </section>
       )}
@@ -739,7 +701,7 @@ export function GuidedPurchaseDecisionV2({
             <button type="button" className="decision-v2-primary" onClick={returnToProduct}>
               {copy('Selesai', 'Done')}
             </button>
-            <button type="button" onClick={engine.back}>
+            <button type="button" onClick={backToQuestion}>
               {copy('Kembali ke pertanyaan', 'Back to questions')}
             </button>
             <button type="button" onClick={restart}>
