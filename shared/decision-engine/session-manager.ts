@@ -12,9 +12,10 @@ import {
   getNextQuestion,
 } from './branching-engine.js';
 
-export function createDecisionSession(): DecisionSession {
+export function createDecisionSession(routing?: DecisionSession['routing']): DecisionSession {
   return {
     version: decisionEngineVersion,
+    ...(routing && { routing }),
     motivation: null,
     answers: [],
   };
@@ -116,7 +117,7 @@ export function validateDecisionSession(
     }
 
     let replay = setMotivation(
-      createDecisionSession(),
+      createDecisionSession(session.routing),
       session.motivation,
     );
 

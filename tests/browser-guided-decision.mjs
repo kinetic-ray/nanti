@@ -86,30 +86,39 @@ try {
   assert.equal(await focused(), true);
   assert.match(await decision.locator('.decision-v2-product').innerText(), /1,000,000\.50/);
   assert.equal(await decision.locator('.product-media > span').innerText(), 'A');
-  assert.equal(await button('Continue').isDisabled(), true);
+  assert.equal(await heading.innerText(), 'Why do you want to buy this?');
+  assert.equal(await decision.locator('.decision-v2-option').count(), 4);
   await fit();
-  const motivation = decision.getByRole('button', { name: /^Membantu aktivitas/ });
+  const motivation = button('I need it for something');
   await motivation.focus();
   await page.keyboard.press('Enter');
-  assert.equal(await motivation.getAttribute('aria-pressed'), 'true');
-  await decision.getByLabel('Supporting reason (optional)').selectOption('replacement');
-  assert.equal(await decision.getByLabel('Supporting reason (optional)').locator('option[value="functional"]').count(), 0);
-  await button('Continue').click();
-  await decision.getByText('Question 1', { exact: true }).waitFor();
+  await decision.getByText('Question 2', { exact: true }).waitFor();
   assert.equal(await focused(), true);
   const firstQuestion = await heading.innerText();
   await decision.locator('.decision-v2-option').first().click();
-  await decision.getByText('Question 2', { exact: true }).waitFor();
+  await decision.getByText('Question 3', { exact: true }).waitFor();
   assert.equal(await focused(), true);
   await button('Back').click();
   assert.equal(await heading.innerText(), firstQuestion);
   assert.equal(await focused(), true);
+  assert.equal(await button('Solve a problem that gets in my way').getAttribute('aria-pressed'), 'true');
+  await button('Back').click();
+  assert.equal(await motivation.getAttribute('aria-pressed'), 'true');
+  await button('I need to replace what I have').click();
+  assert.equal(await heading.innerText(), 'What’s wrong with the one you have?');
+  await button('It’s unsafe').click();
+  assert.equal(await heading.innerText(), 'What makes the extra protection important?');
+  await button('Back').click();
+  assert.equal(await button('It’s unsafe').getAttribute('aria-pressed'), 'true');
+  await button('It’s broken').click();
+  await button('No suitable option yet').click();
+  assert.equal(await heading.innerText(), 'What happens if you wait?');
   await fit();
 
   await finishQuestions();
-  await decision.getByRole('heading', { name: 'Financial readiness' }).waitFor();
-  assert.equal(await focused(), true);
   const payment = decision.getByLabel('Payment method');
+  await payment.waitFor();
+  assert.equal(await focused(), true);
   await payment.selectOption('cash');
   const impact = decision.locator('.decision-v2-financial-impact');
   assert.match(await impact.innerText(), /Estimated total payment\s+IDR\s+1,000,001\.00/);
@@ -120,12 +129,13 @@ try {
   const term = decision.getByLabel('Term (months)');
   const credit = decision.getByRole('region', { name: 'Financing simulation' });
   await decision.getByRole('heading', { name: 'Financial Profile Complete' }).waitFor();
-  assert.equal(await decision.getByRole('link', { name: 'Complete financial profile' }).count(), 0);
+  assert.equal(await decision.getByRole('link', { name: 'Update profile' }).count(), 0);
   await provider.selectOption('gopay');
   assert.equal(await tier.count(), 0);
   await term.selectOption('3');
   assert.match(await credit.innerText(), /Estimated monthly installment\s+From IDR\s+353,333\.51/);
   assert.match(await impact.innerText(), /Total payment\s+From IDR\s+1,060,000\.53/);
+  await decision.getByText('Rates and sources', { exact: true }).click();
   assert.match(await decision.getByRole('link', { name: 'View source', exact: true }).getAttribute('href'), /gopay\.co\.id/);
   await provider.selectOption('shopee');
   await tier.selectOption('classic');
@@ -177,19 +187,19 @@ try {
 
   financialProfile = { ...profile, income: { ...profile.income, stability: null } };
   await page.getByRole('button', { name: 'Help me decide' }).click();
-  await decision.getByRole('button', { name: /^Membantu aktivitas/ }).click();
-  await button('Continue').click();
+  await button('I need it for something').click();
   await finishQuestions();
   await payment.selectOption('installment');
   await provider.selectOption('akulaku');
   await term.fill('6');
   await actual.fill('250000');
   assert.match(await impact.innerText(), /Total payment\s+IDR\s+1,500,000\n/);
+  await decision.getByText('Assessment details', { exact: true }).click();
   await decision.getByText('Income stability', { exact: true }).waitFor();
-  assert.equal(await decision.getByText('Monthly income', { exact: true }).count(), 0);
+  assert.equal(await decision.getByText(/Missing profile information.*Monthly income/).count(), 0);
   financialProfile = profile;
   const popupEvent = page.waitForEvent('popup');
-  await decision.getByRole('link', { name: 'Complete financial profile' }).click();
+  await decision.getByRole('link', { name: 'Update profile' }).click();
   await (await popupEvent).close();
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await decision.getByRole('heading', { name: 'Financial Profile Complete' }).waitFor();
@@ -197,7 +207,58 @@ try {
   financialProfile = null;
   await button('Refresh data').click();
   assert.match(await impact.innerText(), /Remaining free budget\s+Unknown/);
-  await decision.getByText('Monthly income', { exact: true }).waitFor();
+  await decision.getByText(/Missing profile information.*Monthly income/).waitFor();
+
+  await button('Done').click();
+  const runScenario = async (width, answers) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.getByRole('button', { name: 'Help me decide' }).click();
+    assert.equal(await decision.locator('.decision-v2-option').count(), 4);
+    for (const answer of answers) {
+      assert.equal(await focused(), true);
+      await button(answer).click();
+    }
+    await payment.waitFor();
+    assert.equal(await focused(), true);
+    assert.equal(await dialog.locator('.dialog-content').evaluate(element => element.scrollWidth <= element.clientWidth), true);
+    await button('Done').click();
+  };
+  await runScenario(390, [
+    'I need to replace what I have', 'It’s unsafe', 'There’s a real risk',
+    'Yes, a cheaper option', 'It doesn’t fit well',
+  ]);
+  await runScenario(1280, [
+    'I want an upgrade', 'Comfort or safety', 'Relief from discomfort',
+    'Almost every day', 'Yes, it fits',
+  ]);
+  const interest = 'I like it or want to give it as a gift';
+  await runScenario(390, [
+    interest, 'I like the item itself', 'It helps me feel confident', 'Six months or longer', 'Yes, it fits',
+  ]);
+  await runScenario(1280, [
+    interest, 'It’s for a hobby or collection', 'It adds to my collection', 'Six months or longer', 'Yes, it fits',
+  ]);
+  await runScenario(390, [
+    interest, 'It’s a gift', 'It suits their tastes', 'Soon', 'Yes, it fits',
+  ]);
+  await runScenario(1280, [
+    interest, 'A deal, trend, or recommendation', 'A deal or discount', 'Just today',
+    'No, the discount is what drew me in', 'I’m not sure', 'Yes, it fits',
+  ]);
+  await runScenario(390, [
+    interest, 'I’m not sure yet', 'I’m not sure', 'I don’t remember', 'I’m not sure', 'I haven’t looked into it',
+  ]);
+
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Ganti ke Bahasa Indonesia' }).first().click();
+  await page.getByRole('button', { name: `Bantu putuskan untuk ${item.name}` }).click();
+  await page.getByRole('button', { name: 'Bantu putuskan beli' }).click();
+  const localized = page.getByRole('dialog', { name: 'Bantu putuskan beli' }).locator('.decision-v2');
+  await localized.getByRole('heading', { name: 'Kenapa kamu ingin beli barang ini?' }).waitFor();
+  await localized.getByRole('button', { name: 'Barang yang sekarang perlu diganti' }).click();
+  await localized.getByRole('heading', { name: 'Ada masalah apa dengan barang yang sekarang?' }).waitFor();
+  await localized.getByRole('button', { name: 'Kurang nyaman' }).click();
+  await localized.getByRole('heading', { name: 'Seberapa sering masalahnya mengganggu?' }).waitFor();
 
   assert.deepEqual(profileWrites, []);
   assert.deepEqual(errors, []);

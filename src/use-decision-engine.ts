@@ -33,7 +33,7 @@ export function useDecisionEngine({
   lowerRepaymentMinor,
 }: DecisionEngineOptions) {
   const [session, setSession] = useState<DecisionSession>(
-    createDecisionSession,
+    () => createDecisionSession('adaptive'),
   );
 
   const next = useMemo(
@@ -114,7 +114,7 @@ export function useDecisionEngine({
   }
 
   function restart() {
-    setSession(createDecisionSession());
+    setSession(createDecisionSession('adaptive'));
   }
 
   return {

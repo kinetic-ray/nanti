@@ -73,6 +73,7 @@ export type DecisionAnswer = {
 
 export type DecisionSession = {
   version: typeof decisionEngineVersion;
+  routing?: 'adaptive';
   motivation: MotivationSelection | null;
   answers: readonly DecisionAnswer[];
 };
