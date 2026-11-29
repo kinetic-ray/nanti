@@ -41,9 +41,6 @@ export function combineAssessments(
     actionId: behavioral.actionId,
   };
 
-  // A financing simulation can inform readiness without upgrading the purchase verdict.
-  if (financial.estimated) return base;
-
   const safetyNeed = behavioral.reasonIds.includes(
     'confirmed_safety_need',
   );
@@ -51,7 +48,7 @@ export function combineAssessments(
   if (financial.status === 'risky') {
     return {
       ...base,
-      outcome: behavioral.outcome === 'unclear_need'
+      outcome: financial.estimated || behavioral.outcome === 'unclear_need'
         ? 'should_wait'
         : 'do_not_buy_now',
       actionId: safetyNeed
@@ -59,6 +56,9 @@ export function combineAssessments(
         : 'protect_financial_obligations',
     };
   }
+
+  // Only confirmed terms can upgrade a purchase recommendation.
+  if (financial.estimated) return base;
 
   if (behavioral.outcome === 'not_needed') {
     return base;
