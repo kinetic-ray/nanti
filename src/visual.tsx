@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { safeProductUrl } from '../shared/wishlist.js';
 import type { Item } from '../shared/wishlist.js';
-import { isIkeaMetadataLink } from '../shared/product-import.js';
+import { isIkeaMetadataLink, productMerchant } from '../shared/product-import.js';
 
 type Glyph = 'plus' | 'edit' | 'trash' | 'arrow' | 'person' | 'privacy' | 'compare' | 'clock' | 'check' | 'close' | 'bookmark' | 'bell' | 'sparkles';
 
@@ -31,10 +31,15 @@ function ProductPhoto({ src, priority = false }: { src: string; priority?: boole
 
 export function ProductMedia({ item, listId, priority = false }: { item: Item; listId: string; priority?: boolean }) {
   const listing = item.url ? safeProductUrl(item.url) : null;
-  const supported = listing && isIkeaMetadataLink(listing);
+  const ikea = listing && isIkeaMetadataLink(listing);
+  const merchant = listing?.protocol === 'https:' && !listing.port && productMerchant(listing.hostname);
+  const supported = ikea || merchant === 'tokopedia' || merchant === 'shopee';
+  const path = `/api/wishlists/${listId}/items/${item.id}`;
+  const src = item.imageKey ? `${path}/uploaded-image?v=${encodeURIComponent(item.imageKey)}`
+    : (item.hasStoredPhoto || supported) && !item.imageRecoveryDisabled ? `${path}/image` : null;
   return <div aria-hidden="true" className="product-media">
     <span>{Array.from(item.name)[0]?.toLocaleUpperCase()}</span>
-    {item.imageKey && <ProductPhoto key={item.id} src={`/api/wishlists/${listId}/items/${item.id}/uploaded-image`} priority={priority} />}
-    {!item.imageKey && supported && <ProductPhoto key={listing.href} src={`/api/wishlists/${listId}/items/${item.id}/image`} priority={priority} />}
+    {src && <ProductPhoto key={item.imageKey ? src : `${src}:${listing?.href}`} src={src}
+      priority={priority && Boolean(item.imageKey || item.hasStoredPhoto || ikea)} />}
   </div>;
 }

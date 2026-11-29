@@ -96,6 +96,144 @@ describe.skipIf(!databaseUrl)('MySQL product photos', () => {
   const db = databaseUrl ? connectDatabase(databaseUrl) : undefined!;
   afterAll(async () => { await db?.$disconnect(); });
 
+  it.each(listings)('recovers a missing $merchant image once and preserves manual and removed photos', async ({ url, host }) => {
+    const bytes = await raster('jpeg');
+    const image = `https://${host}/helmet.jpg`;
+    const lookupMetadata = vi.fn(async () => ({ title: 'Remote title', image, price: null, productUrl: url }));
+    const marketplaceImageRequest = vi.fn(async () => new Response(Uint8Array.from(bytes), {
+      headers: { 'content-type': 'image/jpeg' },
+    }));
+    const app = createApp({ repository: prismaWishlists(db), mysqlImages: createMysqlImageStorage(db),
+      secret: randomUUID(), secureCookies: false, preview: async () => null, lookupMetadata, marketplaceImageRequest });
+    const owner = request.agent(app);
+    const stranger = request.agent(app);
+    await owner.post('/api/session').set(mutation).send({}).expect(200);
+    await stranger.post('/api/session').set(mutation).send({}).expect(200);
+    const { body: list } = await owner.post('/api/wishlists').set(mutation)
+      .send({ name: 'Image recovery fixture', currency: 'IDR' }).expect(201);
+    const listPath = `/api/wishlists/${list.id}`;
+    const id = randomUUID();
+    const itemPath = `${listPath}/items/${id}`;
+    try {
+      await owner.post(`${listPath}/items`).set(mutation).set('Idempotency-Key', id).send({ ...input, url }).expect(201);
+      await request(app).get(`${itemPath}/image`).expect(401);
+      await stranger.get(`${itemPath}/image`).expect(404);
+      expect(lookupMetadata).not.toHaveBeenCalled();
+
+      await Promise.all(Array.from({ length: 3 }, () => owner.get(`${itemPath}/image`)
+        .expect('Content-Type', 'image/jpeg').expect('Cache-Control', 'private, no-store').expect(200)));
+      expect(lookupMetadata).toHaveBeenCalledOnce();
+      expect(marketplaceImageRequest).toHaveBeenCalledOnce();
+      expect(await db.productImage.count({ where: { itemId: id } })).toBe(1);
+      const { body: recovered } = await owner.get(listPath).expect(200);
+      const recoveredKey = recovered.items[0].imageKey;
+      expect(recovered.items[0]).toMatchObject({ ...input, url, imageKey: expect.stringMatching(/^mysql\//u) });
+
+      await owner.put(itemPath).set(mutation).send({ ...input, name: 'Edited name', url }).expect(204);
+      expect((await owner.get(listPath).expect(200)).body.items[0].imageKey).toBe(recoveredKey);
+      await owner.get(`${itemPath}/uploaded-image`).expect(200);
+
+      const { body: manual } = await owner.post('/api/uploads/product-image/content').set(mutation)
+        .set('Content-Type', 'image/jpeg').send(bytes).expect(201);
+      await owner.put(itemPath).set(mutation).send({ ...input, url, imageKey: manual.key }).expect(204);
+      await owner.get(`${itemPath}/image`).expect(200);
+      expect((await owner.get(listPath).expect(200)).body.items[0].imageKey).toBe(manual.key);
+      expect(await db.productImage.count({ where: { itemId: id } })).toBe(1);
+      expect(lookupMetadata).toHaveBeenCalledOnce();
+
+      await db.item.update({ where: { id }, data: { imageKey: null, url: null } });
+      expect((await owner.get(listPath).expect(200)).body.items[0]).toMatchObject({ imageKey: null, hasStoredPhoto: true });
+      await owner.get(`${itemPath}/image`).expect(200);
+      expect((await owner.get(listPath).expect(200)).body.items[0].imageKey).toBe(manual.key);
+      expect(lookupMetadata).toHaveBeenCalledOnce();
+
+      await owner.put(itemPath).set(mutation).send({ ...input, url, imageKey: null }).expect(204);
+      await owner.get(`${itemPath}/image`).expect(404);
+      expect((await owner.get(listPath).expect(200)).body.items[0]).toMatchObject({ imageKey: null, imageRecoveryDisabled: true });
+      expect(await db.productImage.count({ where: { itemId: id } })).toBe(0);
+      expect(lookupMetadata).toHaveBeenCalledOnce();
+    } finally { await owner.delete(listPath).set(mutation).send({}).expect(204); }
+  });
+
+  it('keeps a manual upload saved while marketplace recovery is in flight', async () => {
+    const { url } = listings[0];
+    const marketplace = await raster('jpeg');
+    const manualPhoto = await sharp({ create: { width: 48, height: 48, channels: 3, background: '#557744' } }).jpeg().toBuffer();
+    const image = 'https://images.tokopedia.net/slow.jpg';
+    let markStarted!: () => void;
+    let releaseDownload!: () => void;
+    const started = new Promise<void>(resolve => { markStarted = resolve; });
+    const finish = new Promise<void>(resolve => { releaseDownload = resolve; });
+    const marketplaceImageRequest = async () => {
+      markStarted();
+      await finish;
+      return new Response(Uint8Array.from(marketplace), { headers: { 'content-type': 'image/jpeg' } });
+    };
+    const app = createApp({ repository: prismaWishlists(db), mysqlImages: createMysqlImageStorage(db), secret: randomUUID(),
+      secureCookies: false, preview: async () => null,
+      lookupMetadata: async () => ({ title: null, price: null, image, productUrl: url }), marketplaceImageRequest });
+    const owner = request.agent(app);
+    await owner.post('/api/session').set(mutation).send({}).expect(200);
+    const { body: list } = await owner.post('/api/wishlists').set(mutation)
+      .send({ name: 'Concurrent manual photo fixture', currency: 'IDR' }).expect(201);
+    const listPath = `/api/wishlists/${list.id}`;
+    const id = randomUUID();
+    const path = `${listPath}/items/${id}`;
+    try {
+      await owner.post(`${listPath}/items`).set(mutation).set('Idempotency-Key', id).send({ ...input, url }).expect(201);
+      const recovery = owner.get(`${path}/image`).expect(200).then(response => response.body as Buffer);
+      await started;
+      try {
+        const { body: upload } = await owner.post('/api/uploads/product-image/content').set(mutation)
+          .set('Content-Type', 'image/jpeg').send(manualPhoto).expect(201);
+        await owner.put(path).set(mutation).send({ ...input, url, imageKey: upload.key }).expect(204);
+        expect((await owner.get(listPath).expect(200)).body.items[0].imageKey).toBe(upload.key);
+      } finally { releaseDownload(); }
+      expect(await recovery).toEqual((await owner.get(`${path}/uploaded-image`).expect(200)).body);
+      expect(await db.productImage.count({ where: { itemId: id } })).toBe(1);
+    } finally { await owner.delete(listPath).set(mutation).send({}).expect(204); }
+  });
+
+  it('cools down failed recovery and rejects a short link that resolves to a different saved listing', async () => {
+    const image = 'https://images.tokopedia.net/fixture.jpg';
+    const originalUrl = 'https://tokopedia.link/recovery-fixture';
+    const url = listings[0].url;
+    const lookupMetadata = vi.fn(async () => ({ title: null, image, price: null, productUrl: url }));
+    const marketplaceImageRequest = vi.fn(async () => new Response('gone', { status: 404 }));
+    const repository = prismaWishlists(db);
+    const app = createApp({ repository, mysqlImages: createMysqlImageStorage(db), secret: randomUUID(),
+      secureCookies: false, preview: async () => null, lookupMetadata, marketplaceImageRequest });
+    const owner = request.agent(app);
+    await owner.post('/api/session').set(mutation).send({}).expect(200);
+    const { body: list } = await owner.post('/api/wishlists').set(mutation)
+      .send({ name: 'Unavailable recovery fixture', currency: 'IDR' }).expect(201);
+    const listPath = `/api/wishlists/${list.id}`;
+    const id = randomUUID();
+    try {
+      await owner.post(`${listPath}/items`).set(mutation).set('Idempotency-Key', id)
+        .send({ ...input, url: originalUrl }).expect(201);
+      const path = `${listPath}/items/${id}/image`;
+      await owner.get(path).expect(404);
+      await owner.get(path).expect(404);
+      expect(lookupMetadata).toHaveBeenCalledOnce();
+      expect(marketplaceImageRequest).toHaveBeenCalledOnce();
+      expect(await db.productImage.count({ where: { itemId: id } })).toBe(0);
+
+      const dataOwner = await db.wishlist.findUniqueOrThrow({ where: { id: list.id }, select: { ownerId: true } });
+      const otherId = randomUUID();
+      await repository.addItem(dataOwner.ownerId, list.id, { ...input, url: originalUrl }, otherId, undefined,
+        { listingUrl: 'https://www.tokopedia.com/fixture/different-item' });
+      await owner.get(`${listPath}/items/${otherId}/image`).expect(404);
+      expect(marketplaceImageRequest).toHaveBeenCalledOnce();
+      expect(await db.productImage.count({ where: { itemId: otherId } })).toBe(0);
+
+      await owner.put(`${listPath}/items/${id}`).set(mutation).send({ ...input, url: url + '?variant=blue' }).expect(204);
+      await owner.get(path).expect(404);
+      expect(lookupMetadata).toHaveBeenCalledTimes(2);
+      expect(marketplaceImageRequest).toHaveBeenCalledOnce();
+    } finally { await owner.delete(listPath).set(mutation).send({}).expect(204); }
+  });
+
   it('keeps embedded Shopee title, seller, and image bound through save and reload', async () => {
     const originalUrl = 'https://s.shopee.co.id/fixture?campaign=one';
     const productUrl = 'https://shopee.co.id/product/123/456';

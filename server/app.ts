@@ -15,7 +15,7 @@ import type { previewProductMetadata } from './product-preview.js';
 import { identifyProduct } from './product-identity.js';
 import { shopeeLandingProductUrl } from './shopee-short-link.js';
 import { readWishlist } from './wishlist.js';
-import type { WishlistRepository } from './wishlist.js';
+import type { WishlistItemMedia, WishlistRepository } from './wishlist.js';
 import { intelligenceRoutes } from './intelligence-routes.js';
 import type { IntelligenceRepository } from './intelligence.js';
 import { adminRoutes } from './admin-routes.js';
@@ -27,6 +27,7 @@ import type { createImageStorage } from './image-storage.js';
 import { boundedJpeg, downloadMarketplaceImage, downloadShopeeImage, downloadTokopediaImage } from './tokopedia-metadata.js';
 import { type createMysqlImageStorage, mysqlImageId, newMysqlImageKey, ProductImageWriteError } from './mysql-image-storage.js';
 import { compressProductImage } from './product-image-jpeg.js';
+import { createWishlistImageRecovery, loadMarketplacePhoto } from './wishlist-image-recovery.js';
 import { signTokopediaImage, verifyTokopediaImage } from './tokopedia-image-proof.js';
 import { signShopeeImage, verifyShopeeImage } from './shopee-image-proof.js';
 import { signPublicTitle, verifyPublicTitle } from './product-title-proof.js';
@@ -251,17 +252,58 @@ export function createApp({ repository, intelligence, prices, recommendationsDb,
       return res.status(201).json({ key: stored });
     });
 
-  api.get('/wishlists/:listId/items/:itemId/uploaded-image', async (req, res) => {
-    const list = await repository.find(res.locals.ownerId, uuid.parse(req.params.listId));
-    const item = list?.items.find(entry => entry.id === uuid.parse(req.params.itemId));
-    if (!item?.imageKey) return notFound(res);
-    const mysqlKey = mysqlImageId(item.imageKey);
+  const recoverMarketplacePhoto = mysqlImages && lookupMetadata
+    ? createWishlistImageRecovery(lookupMetadata, marketplaceImageRequest) : undefined;
+
+  async function findItemMedia(owner: string, listId: string, itemId: string): Promise<WishlistItemMedia | null> {
+    if (repository.findItemMedia) return repository.findItemMedia(owner, listId, itemId);
+    const list = await repository.find(owner, listId);
+    const item = list?.items.find(entry => entry.id === itemId);
+    return item ? { ...item, scopeId: list?.scopeId } : null;
+  }
+
+  async function readItemPhoto(owner: string, item: WishlistItemMedia, imageKey: string) {
+    const mysqlKey = mysqlImageId(imageKey);
     const image = mysqlKey
-      ? await mysqlImages?.readJpeg(item.imageKey, item.id)
-      : imageStorage?.validKey(list?.scopeId ?? res.locals.ownerId, item.imageKey)
-        ? await imageStorage.readJpeg(item.imageKey) : null;
-    if (!image || (mysqlImages && !mysqlKey && !boundedJpeg(image))) return notFound(res);
+      ? await mysqlImages?.readJpeg(imageKey, item.id)
+      : imageStorage?.validKey(item.scopeId ?? owner, imageKey) ? await imageStorage.readJpeg(imageKey) : null;
+    return image && (!mysqlImages || mysqlKey || boundedJpeg(image)) ? image : null;
+  }
+
+  function sendItemPhoto(res: Response, image: Buffer) {
     res.set({ 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' }).type('image/jpeg').send(image);
+  }
+
+  async function recoverItemPhoto(owner: string, listId: string, item: WishlistItemMedia) {
+    if (!mysqlImages || !repository.recoverItemImage) return null;
+    try {
+      if (item.storedImageId) {
+        const attachedKey = `mysql/${item.storedImageId}.jpg`;
+        if (attachedKey === item.imageKey || !await mysqlImages.readJpeg(attachedKey, item.id)) return null;
+        const key = await repository.recoverItemImage(owner, listId, item);
+        return key ? await readItemPhoto(owner, item, key) : null;
+      }
+      // A legacy storage failure may be temporary. Keep its reference intact.
+      if (item.imageKey && (!mysqlImageId(item.imageKey) || item.storedImageId !== null)) return null;
+      const listing = item.url && safeImportUrl(item.url);
+      const photo = listing && await recoverMarketplacePhoto?.(listing, item.listingUrl);
+      if (!photo) return null;
+      const key = await repository.recoverItemImage(owner, listId, item, photo);
+      return key ? await readItemPhoto(owner, item, key) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  api.get('/wishlists/:listId/items/:itemId/uploaded-image', async (req, res) => {
+    const owner = res.locals.ownerId as string;
+    const listId = uuid.parse(req.params.listId);
+    const item = await findItemMedia(owner, listId, uuid.parse(req.params.itemId));
+    if (!item?.imageKey) return notFound(res);
+    const photo = await readItemPhoto(owner, item, item.imageKey) ??
+      (req.method === 'GET' ? await recoverItemPhoto(owner, listId, item) : null);
+    if (!photo) return notFound(res);
+    sendItemPhoto(res, photo);
   });
 
   api.get('/wishlists/:listId/items/:itemId/image', rateLimit({
@@ -269,10 +311,13 @@ export function createApp({ repository, intelligence, prices, recommendationsDb,
     message: { error: 'Too many product image requests.' },
   }), async (req, res) => {
     const listId = uuid.parse(req.params.listId);
-    const itemId = uuid.parse(req.params.itemId);
-    const list = await repository.find(res.locals.ownerId, listId);
-    const item = list?.items.find(entry => entry.id === itemId);
-    const media = item && await productMedia(item.url);
+    const owner = res.locals.ownerId as string;
+    const item = await findItemMedia(owner, listId, uuid.parse(req.params.itemId));
+    if (!item || item.imageRecoveryDisabled) return notFound(res);
+    const photo = (item.imageKey ? await readItemPhoto(owner, item, item.imageKey) : null) ??
+      (req.method === 'GET' ? await recoverItemPhoto(owner, listId, item) : null);
+    if (photo) return sendItemPhoto(res, photo);
+    const media = !item.imageKey && !item.storedImageId && await productMedia(item.url);
     if (!media) return notFound(res);
     res.set('Content-Type', media.type).send(media.bytes);
   });
@@ -393,8 +438,7 @@ export function createApp({ repository, intelligence, prices, recommendationsDb,
       try {
         const loadPhoto = async (url: string) => {
           if (merchant !== 'shopee' && merchant !== 'tokopedia') return null;
-          const bytes = await downloadMarketplaceImage(merchant, url, marketplaceImageRequest);
-          return bytes ? compressProductImage(bytes, true) : null;
+          return loadMarketplacePhoto(merchant, url, marketplaceImageRequest);
         };
         const verifiedImage = merchant === 'tokopedia' && tokopediaImage && tokopediaProductUrl &&
           verifyTokopediaImage(secret, { owner, listing: listing.href, product: tokopediaProductUrl, image: tokopediaImage.url },

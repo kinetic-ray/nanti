@@ -7,6 +7,7 @@ import type { ProductImport } from '../shared/product-import.js';
 import { api, errorMessage } from './api.js';
 import { useLocale } from './locale.js';
 import { formatProductPriceInput, normalizeProductPriceInput } from './product-price-input.js';
+import { photoDataUrl } from './creator-photo.js';
 
 const dialogHistoryStack: string[] = [];
 let pendingDialogHistoryCleanup = 0;
@@ -156,8 +157,9 @@ export function ItemForm({ item, initialUrl, listId, currency, existingItems, cl
   const [importedName, setImportedName] = useState(false);
   const [importedPrice, setImportedPrice] = useState(false);
   const [imageFailed, setImageFailed] = useState(false);
-  const [uploadedImage, setUploadedImage] = useState<string | null>(null);
+  const [uploadedImage, setUploadedImage] = useState<{ blob: Blob; preview: string } | null>(null);
   const [imageKey, setImageKey] = useState<string | null>(item?.imageKey ?? null);
+  const [removedPhoto, setRemovedPhoto] = useState(false);
   const uploadInput = useRef<HTMLInputElement>(null);
   const [looking, setLooking] = useState(false);
   const [error, setError] = useState('');
@@ -168,6 +170,8 @@ export function ItemForm({ item, initialUrl, listId, currency, existingItems, cl
   const submitting = useRef(false);
   const saveRequestKey = useRef<string | null>(null);
   const saveFingerprint = useRef<string | null>(null);
+  const savedPhotoPath = item && (imageKey || (!removedPhoto && item.hasStoredPhoto))
+    ? `/api/wishlists/${listId}/items/${item.id}/${imageKey ? 'uploaded-image' : 'image'}` : null;
 
   async function chooseImage(file?: File) {
     if (!file) return;
@@ -176,52 +180,33 @@ export function ItemForm({ item, initialUrl, listId, currency, existingItems, cl
       return;
     }
     try {
-      // Some Android WebViews do not support createImageBitmap; decode through
-      // a regular image element so gallery uploads remain available.
-      const objectUrl = URL.createObjectURL(file);
+      // Load through an image element and use data: for Nanti's image CSP.
+      const source = await photoDataUrl(file);
       const picture = new Image();
-      try {
-        await new Promise<void>((resolve, reject) => {
-          picture.onload = () => resolve();
-          picture.onerror = () => reject(new Error('Could not read this image.'));
-          picture.src = objectUrl;
-        });
-        const scale = Math.min(1, 640 / Math.max(picture.naturalWidth, picture.naturalHeight));
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.max(1, Math.round(picture.naturalWidth * scale));
-        canvas.height = Math.max(1, Math.round(picture.naturalHeight * scale));
-        const context = canvas.getContext('2d');
-        if (!context) throw new Error('Unable to process image.');
+      await new Promise<void>((resolve, reject) => {
+        picture.onload = () => resolve();
+        picture.onerror = () => reject(new Error('Could not read this image.'));
+        picture.src = source;
+      });
+      const canvas = document.createElement('canvas');
+      const context = canvas.getContext('2d');
+      if (!context) throw new Error('Unable to process image.');
+      for (const edge of [640, 512, 400, 320]) {
+        const ratio = Math.min(1, edge / Math.max(picture.naturalWidth, picture.naturalHeight));
+        canvas.width = Math.max(1, Math.round(picture.naturalWidth * ratio));
+        canvas.height = Math.max(1, Math.round(picture.naturalHeight * ratio));
         context.drawImage(picture, 0, 0, canvas.width, canvas.height);
-        // Compress to the actual 195 KB upload limit rather than relying on
-        // a rough Base64 character threshold. Try smaller sizes for detailed photos.
-        let compressed = '';
-        let fits = false;
-        for (const edge of [640, 512, 400, 320]) {
-          const ratio = Math.min(1, edge / Math.max(picture.naturalWidth, picture.naturalHeight));
-          canvas.width = Math.max(1, Math.round(picture.naturalWidth * ratio));
-          canvas.height = Math.max(1, Math.round(picture.naturalHeight * ratio));
-          const resized = canvas.getContext('2d');
-          if (!resized) throw new Error('Unable to process image.');
-          resized.drawImage(picture, 0, 0, canvas.width, canvas.height);
-          for (const quality of [0.7, 0.55, 0.4]) {
-            compressed = canvas.toDataURL('image/jpeg', quality);
-            if (!compressed.startsWith('data:image/jpeg;base64,')) continue;
-            // Base64 represents three binary bytes per four encoded characters.
-            const encoded = compressed.slice('data:image/jpeg;base64,'.length);
-            const padding = encoded.endsWith('==') ? 2 : encoded.endsWith('=') ? 1 : 0;
-            if (Math.floor(encoded.length * 3 / 4) - padding <= 195_000) { fits = true; break; }
-          }
-          if (fits) break;
+        for (const quality of [0.7, 0.55, 0.4]) {
+          const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/jpeg', quality));
+          if (blob?.type !== 'image/jpeg' || blob.size > 195_000) continue;
+          setUploadedImage({ blob, preview: await photoDataUrl(blob) });
+          setImageKey(null);
+          setImageFailed(false);
+          setError('');
+          return;
         }
-        if (!fits) throw new Error('Image is too large or could not be compressed.');
-        setUploadedImage(compressed);
-        setImageKey(null);
-        setImageFailed(false);
-        setError('');
-      } finally {
-        URL.revokeObjectURL(objectUrl);
       }
+      throw new Error('Image is too large or could not be compressed.');
     } catch (failure) {
       setError(errorMessage(failure));
     }
@@ -327,10 +312,8 @@ export function ItemForm({ item, initialUrl, listId, currency, existingItems, cl
       const requestKey = item ? undefined : saveRequestKey.current ?? (saveRequestKey.current = crypto.randomUUID());
       if (uploadedImage) {
         setSaveStage('photo');
-        const blob = await (await fetch(uploadedImage)).blob();
-        if (blob.size > 195_000) throw new Error('Image is too large after compression.');
         const result = await fetch('/api/uploads/product-image/content', {
-          method: 'POST', headers: { 'Content-Type': 'image/jpeg', 'X-Nanti-Request': '1' }, body: blob,
+          method: 'POST', headers: { 'Content-Type': 'image/jpeg', 'X-Nanti-Request': '1' }, body: uploadedImage.blob,
         }).catch(() => { throw new Error('Could not reach Nanti. Try again.'); });
         const upload = await result.json().catch(() => null);
         if (!result.ok || typeof upload?.key !== 'string') throw new Error(upload?.error ?? 'Image upload failed. Try again.');
@@ -346,11 +329,13 @@ export function ItemForm({ item, initialUrl, listId, currency, existingItems, cl
           ...(importedPrice && priceMinor !== null && { priceSource: 'imported_unverified' }) }, requestKey);
         return;
       }
-      await save({ name, url: originalUrl, priceMinor, quantity: Number(quantity), imageKey, sellerName,
+      await save({ name, url: originalUrl, priceMinor, quantity: Number(quantity), sellerName,
+        ...((!item || removedPhoto || imageKey !== (item.imageKey ?? null)) && { imageKey }),
         ...(publicTitle && { publicTitle }),
         ...(verifiedListing && { verifiedListing }),
         ...(publicPriceProof && { publicPriceProof }),
-        ...(saveMarketplaceImage && { saveMarketplaceImage: true, tokopediaProductUrl: preview?.productUrl,
+        ...(saveMarketplaceImage && { saveMarketplaceImage: true,
+          ...(preview?.merchant === 'tokopedia' && { tokopediaProductUrl: preview.productUrl }),
           ...(preview?.tokopediaImageProof && preview.imagePath && {
             tokopediaImage: { url: preview.imagePath, proof: preview.tokopediaImageProof },
           }),
@@ -467,15 +452,20 @@ export function ItemForm({ item, initialUrl, listId, currency, existingItems, cl
             <button type="button" className="product-image-placeholder"
               aria-label="Tambah gambar (opsional), pilih dari galeri"
               disabled={busy || looking} onClick={() => uploadInput.current?.click()}>
-              {uploadedImage || (imageKey && item && !imageFailed) || (preview?.imagePath && !imageFailed)
-                ? <img src={uploadedImage || (imageKey && item ? `/api/wishlists/${listId}/items/${item.id}/uploaded-image` : '') || preview?.imagePath || ''}
+              {uploadedImage || (!imageFailed && (savedPhotoPath || preview?.imagePath))
+                ? <img src={uploadedImage?.preview || savedPhotoPath || preview?.imagePath || ''}
                     alt="Product preview" onError={() => setImageFailed(true)} />
                 : <span aria-hidden="true">＋<small>Tambah gambar (opsional)</small></span>}
             </button>
             {!item && preview?.merchant === 'tokopedia' && preview.imagePath && !preview.canSaveImage && !uploadedImage &&
               <p className="hint">{t('Photo storage is unavailable. You can still save the product without a photo.')}</p>}
-            {(uploadedImage || imageKey) && <button type="button" className="product-image-remove" disabled={busy || looking}
-              onClick={() => { setUploadedImage(null); setImageKey(null); if (uploadInput.current) uploadInput.current.value = ''; }}>
+            {(uploadedImage || imageKey || savedPhotoPath) && <button type="button" className="product-image-remove" disabled={busy || looking}
+              onClick={() => {
+                setUploadedImage(null);
+                setImageKey(null);
+                setRemovedPhoto(true);
+                if (uploadInput.current) uploadInput.current.value = '';
+              }}>
               Hapus gambar
             </button>}
           </div>
