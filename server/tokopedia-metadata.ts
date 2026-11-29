@@ -18,6 +18,7 @@ export interface ProductMetadata {
   title: string | null;
   price: Price | null;
   imageUrl: string | null;
+  imageRecoveryBlocked?: true;
   storeName: string | null;
 }
 
@@ -143,6 +144,20 @@ function listingKey(url: URL): string | null {
   const path = url.pathname.replace(/\/$/, '');
   if (!listingHosts.has(url.hostname) || !/^\/[a-z0-9][a-z0-9_.-]*\/[a-z0-9][a-z0-9_-]*$/i.test(path)) return null;
   return path;
+}
+
+function removeSearchTracking(url: URL) {
+  for (const parameter of ['extParam', 't_id', 't_st', 't_pp', 't_efo', 't_ef', 't_sm', 't_spt']) {
+    url.searchParams.delete(parameter);
+  }
+}
+
+export function hasTokopediaImageSelector(value: string) {
+  const url = safeHttps(value);
+  if (!url || !listingKey(url)) return false;
+  removeSearchTracking(url);
+  const canonical = identifyProduct(url.href)?.canonicalUrl;
+  return Boolean(url.hash || (canonical && new URL(canonical).search));
 }
 
 function record(value: unknown): Record<string, unknown> | undefined {
@@ -473,7 +488,9 @@ function parseMetadata(html: string, url: URL, originalUrl: string): MetadataRes
   const storeName = sellers.size === 1 ? [...sellers][0] ?? null : null;
   if (!title && !price && !imageUrl && !storeName) return { issue: malformed ? 'metadata_malformed' : 'metadata_missing' };
   const productUrl = identifyProduct(url.href)?.canonicalUrl ?? 'https://www.tokopedia.com' + identity;
-  return { metadata: { source: 'tokopedia', originalUrl, productUrl, title, price, imageUrl, storeName } };
+  return { metadata: { source: 'tokopedia', originalUrl, productUrl, title, price, imageUrl, storeName,
+    ...((blockedByVariants || pageUrls.some(hasDifferentQuery) || hasTokopediaImageSelector(productUrl)) &&
+      { imageRecoveryBlocked: true }) } };
 }
 
 async function readHtml(response: Response): Promise<{ html: string } | { issue: string }> {
@@ -546,20 +563,7 @@ export async function extractTokopediaMetadata(originalUrl: string, transport: P
       // Remove known Tokopedia search tracking parameters
       // before fetching a verified product listing.
       // Preserve originalUrl, affiliate links and variant selectors.
-      if (key) {
-        for (const parameter of [
-          'extParam',
-          't_id',
-          't_st',
-          't_pp',
-          't_efo',
-          't_ef',
-          't_sm',
-          't_spt',
-        ]) {
-          current.searchParams.delete(parameter);
-        }
-      }
+      if (key) removeSearchTracking(current);
       if (visited.has(current.href)) return fail('redirect_limit');
       visited.add(current.href);
       const response = await transport(current, controller.signal);

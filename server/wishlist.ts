@@ -1,10 +1,17 @@
 import type { Currency, Item, ItemWriteInput, WishlistSummary } from '../shared/wishlist.js';
 
 export type ScopedWishlist = WishlistSummary & { items: Item[]; scopeId?: string };
+export type WishlistItemMedia = Pick<Item, 'id' | 'url' | 'imageKey' | 'imageRecoveryDisabled'> & {
+  scopeId?: string;
+  storedImageId?: string | null;
+  listingUrl?: string | null;
+};
 
 export interface WishlistRepository {
   list(ownerId: string): Promise<WishlistSummary[]>;
-  find(ownerId: string, id: string): Promise<ScopedWishlist | null>;
+  find(ownerId: string, id: string, includeAttachedImages?: boolean): Promise<ScopedWishlist | null>;
+  findItemMedia?(ownerId: string, listId: string, itemId: string): Promise<WishlistItemMedia | null>;
+  recoverItemImage?(ownerId: string, listId: string, item: WishlistItemMedia, photo?: Buffer): Promise<string | null>;
   create(ownerId: string, data: { name: string; currency: Currency }, guest?: boolean): Promise<WishlistSummary>;
   rename(ownerId: string, id: string, name: string): Promise<boolean>;
   remove(ownerId: string, id: string): Promise<boolean>;
@@ -15,7 +22,7 @@ export interface WishlistRepository {
 }
 
 export async function readWishlist(repository: WishlistRepository, ownerId: string, id: string) {
-  const list = await repository.find(ownerId, id);
+  const list = await repository.find(ownerId, id, true);
   if (!list) return null;
 
   let totalMinor = 0n;

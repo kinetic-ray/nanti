@@ -14,7 +14,7 @@ export type ItemSaveInput = ItemWriteInput & {
   tokopediaProductUrl?: string;
   tokopediaImage?: { url: string; proof: string };
 };
-export type Item = ItemInput & { id: string };
+export type Item = ItemInput & { id: string; imageRecoveryDisabled?: true; hasStoredPhoto?: true };
 export type Wishlist = WishlistSummary & {
   items: Item[];
   totalMinor: string;

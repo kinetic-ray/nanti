@@ -7,7 +7,7 @@ import { extractTokopediaMetadata, requestPublicPage } from './tokopedia-metadat
 import { extractShopeeMetadata } from './shopee-metadata.js';
 
 type Diagnostic = (reason: string, host: string, status?: number) => void;
-type ProductPreview = { title: string | null; image: string | null; price: NonNullable<ProductImport['price']> | null; sellerName?: string; productUrl?: string; shopeeDetails?: ProductImport['shopeeDetails'] };
+type ProductPreview = { title: string | null; image: string | null; imageRecoveryBlocked?: true; price: NonNullable<ProductImport['price']> | null; sellerName?: string; productUrl?: string; shopeeDetails?: ProductImport['shopeeDetails'] };
 
 const MAX_BYTES = 512 * 1024;
 
@@ -30,6 +30,7 @@ export async function previewProductMetadata(url: URL, request?: typeof fetch, o
       productUrl: metadata.productUrl,
       title: metadata.title?.slice(0, 160) ?? null,
       image: metadata.imageUrl && metadata.imageUrl.length <= 2048 ? metadata.imageUrl : null,
+      ...(metadata.imageRecoveryBlocked && { imageRecoveryBlocked: true }),
       price: priceMinor === null ? null : { priceMinor, currency: 'IDR' },
       ...(metadata.storeName && { sellerName: metadata.storeName.slice(0, 160) }),
     };

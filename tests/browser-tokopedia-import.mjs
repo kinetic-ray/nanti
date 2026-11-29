@@ -25,6 +25,7 @@ const listing = 'https://tokopedia.link/fixture-helmet?ref=e2e';
 const imageUrl = 'https://images.tokopedia.net/fixtures/charger.jpg';
 const previewPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jF1sAAAAASUVORK5CYII=', 'base64');
 let list;
+let navigationList;
 
 try {
   await page.route(imageUrl, route => route.fulfill({ contentType: 'image/png', body: previewPng }));
@@ -86,11 +87,100 @@ try {
   assert.deepEqual(await page.evaluate(async () => (await window.axe.run(document, {
     runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'] },
   })).violations.map(({ id }) => id)), []);
-  console.log('PASS Tokopedia preview price, MySQL persistence, private JPEG reload, owner authorization, and wishlist rendering');
+
+  const mutation = { 'X-Nanti-Request': '1' };
+  const listPath = `/api/wishlists/${list.id}`;
+  const seedItem = async (name, url) => {
+    const id = crypto.randomUUID();
+    const response = await page.request.post(`${listPath}/items`, {
+      headers: { ...mutation, 'Idempotency-Key': id }, data: { name, url, quantity: 1, priceMinor: null },
+    });
+    assert.equal(response.status(), 201);
+    return id;
+  };
+  const recoverableName = 'Saved without a photo';
+  const recoveryId = await seedItem(recoverableName, listing);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  const card = name => page.locator('.products li').filter({ has: page.getByRole('heading', { name, exact: true }) });
+  const recoveryCard = card(recoverableName);
+  const recoveryImage = recoveryCard.locator('.product-media img');
+  await recoveryImage.waitFor({ state: 'visible' });
+  await recoveryImage.evaluate(image => image.decode());
+  assert.match(await recoveryImage.getAttribute('src'), /\/image$/u);
+  const readItem = async id => (await (await page.request.get(listPath)).json()).items.find(entry => entry.id === id);
+  const recoveredKey = (await readItem(recoveryId)).imageKey;
+  assert.match(recoveredKey, /^mysql\//u);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await recoveryCard.scrollIntoViewIfNeeded();
+  await recoveryImage.evaluate(image => image.decode());
+  assert.match(await recoveryImage.getAttribute('src'), /\/uploaded-image\?v=/u);
+  await recoveryCard.getByRole('button', { name: recoverableName, exact: true }).click();
+  const questionnaire = page.getByRole('dialog', { name: 'Bantu putuskan beli', exact: true });
+  const questionnairePhoto = questionnaire.locator('.product-media img');
+  await questionnairePhoto.waitFor({ state: 'visible' });
+  await questionnairePhoto.evaluate(image => image.decode());
+  await page.keyboard.press('Escape');
+  await questionnaire.waitFor({ state: 'hidden' });
+
+  await recoveryCard.locator('button:has(.icon-edit-pencil)').click();
+  const edit = page.getByRole('dialog', { name: 'Edit produk', exact: true });
+  await edit.getByLabel('Upload product image').setInputFiles({ name: 'manual.png', mimeType: 'image/png', buffer: previewPng });
+  await edit.locator('img[src^="data:image/jpeg"]').waitFor({ state: 'visible' });
+  await edit.getByRole('button', { name: 'Simpan produk', exact: true }).click();
+  await edit.waitFor({ state: 'hidden' });
+  const manualKey = (await readItem(recoveryId)).imageKey;
+  assert.notEqual(manualKey, recoveredKey);
+  await recoveryCard.scrollIntoViewIfNeeded();
+  await recoveryImage.evaluate(image => image.decode());
+  assert.equal(new URL(await recoveryImage.getAttribute('src'), baseURL).searchParams.get('v'), manualKey);
+
+  const failureName = 'Unavailable photo fixture';
+  const failureId = await seedItem(failureName, 'https://shopee.co.id/product/123/789');
+  const failurePath = `${listPath}/items/${failureId}/image`;
+  const navigationName = 'Navigation while photo is pending';
+  const navigationResponse = await page.request.post('/api/wishlists', {
+    headers: mutation, data: { name: navigationName, currency: 'IDR' },
+  });
+  assert.equal(navigationResponse.status(), 201);
+  navigationList = await navigationResponse.json();
+  const started = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  const holdImage = async route => {
+    started.resolve();
+    await release.promise;
+    await route.continue().catch(() => {});
+  };
+  await page.route(failurePath, holdImage);
+  const failureMedia = card(failureName).locator('.product-media');
+  const chooseWishlist = async name => {
+    await page.locator('.wishlist-picker-trigger').click();
+    await page.getByRole('option', { name: new RegExp(name, 'u') }).click();
+    await page.getByRole('heading', { name, exact: true }).waitFor({ timeout: 4000 });
+  };
+  try {
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await failureMedia.scrollIntoViewIfNeeded();
+    await Promise.race([started.promise, page.waitForTimeout(4000).then(() => assert.fail('The photo request never started'))]);
+    const before = await failureMedia.evaluate(element => [element.offsetWidth, element.offsetHeight]);
+    await chooseWishlist(navigationName);
+    release.resolve();
+    await page.unroute(failurePath, holdImage);
+    await chooseWishlist(list.name);
+    await failureMedia.scrollIntoViewIfNeeded();
+    await failureMedia.locator('img').waitFor({ state: 'detached' });
+    assert.equal(await failureMedia.locator('span').innerText(), 'U');
+    assert.deepEqual(await failureMedia.evaluate(element => [element.offsetWidth, element.offsetHeight]), before);
+  } finally { release.resolve(); }
+  console.log('PASS Tokopedia import, owner-only JPEGs, desktop recovery, mobile reload and questionnaire rendering, manual replacement, and fallback during navigation');
 } catch (error) {
   if (artifacts) await page.screenshot({ path: join(artifacts, 'tokopedia-failure.png'), fullPage: true }).catch(() => undefined);
   throw error;
 } finally {
+  if (navigationList?.id) await page.request.delete(`/api/wishlists/${navigationList.id}`, {
+    headers: { 'X-Nanti-Request': '1' }, data: {},
+  });
   if (list?.id) await page.request.delete(`/api/wishlists/${list.id}`, {
     headers: { 'X-Nanti-Request': '1' }, data: {},
   });

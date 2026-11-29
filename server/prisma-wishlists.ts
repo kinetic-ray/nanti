@@ -5,10 +5,16 @@ import type { WishlistRepository } from './wishlist.js';
 import { getOrCreateProductIdentity, notifyNewProduct } from './catalog-ingestion.js';
 import { authorizedOwner, lockOwner, prepareOwner } from './prisma-accounts.js';
 import { lockPriceItem, recordObservation } from './prisma-prices.js';
-import { attachProductImage, mysqlImageId, writeProductImage } from './mysql-image-storage.js';
+import { attachProductImage, mysqlImageId, newMysqlImageKey, writeProductImage } from './mysql-image-storage.js';
 
 const summary = { id: true, name: true, currency: true } as const;
 const item = { id: true, name: true, url: true, priceMinor: true, quantity: true, imageKey: true, sellerName: true } as const;
+// An empty reference records a deliberate removal without creating an image row.
+const removedImage = '';
+
+function mapImage<T extends { imageKey: string | null }>(row: T) {
+  return row.imageKey === removedImage ? { ...row, imageKey: null, imageRecoveryDisabled: true as const } : row;
+}
 
 function mapSummary<T extends { id: string; name: string; currency: string }>(row: T) {
   const currency = currencies.find((value) => value === row.currency);
@@ -24,14 +30,50 @@ export function prismaWishlists(db: PrismaClient): WishlistRepository {
       });
       return rows.map(mapSummary);
     },
-    async find(ownerId, id) {
+    async find(ownerId, id, includeAttachedImages) {
       const row = await db.wishlist.findFirst({
         where: { id, dataOwner: authorizedOwner(ownerId) },
         select: { ...summary, ownerId: true, items: { select: item, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] } },
       });
       if (!row) return null;
-      const { ownerId: scopeId, ...rest } = row;
-      return { ...mapSummary(rest), ...(scopeId === ownerId ? {} : { scopeId }) };
+      const { ownerId: scopeId, items, ...rest } = row;
+      const missingKeys = includeAttachedImages ? items.filter(entry => entry.imageKey === null).map(entry => entry.id) : [];
+      const attachments = missingKeys.length ? await db.productImage.findMany({
+        where: { itemId: { in: missingKeys } }, select: { itemId: true },
+      }) : [];
+      const attached = new Set(attachments.map(({ itemId }) => itemId));
+      return { ...mapSummary(rest), items: items.map(entry => ({
+        ...mapImage(entry), ...(attached.has(entry.id) && { hasStoredPhoto: true as const }),
+      })), ...(scopeId === ownerId ? {} : { scopeId }) };
+    },
+    async findItemMedia(ownerId, wishlistId, id) {
+      const row = await db.item.findFirst({
+        where: { id, wishlistId, wishlist: { dataOwner: authorizedOwner(ownerId) } },
+        select: { id: true, ownerId: true, url: true, imageKey: true, productImage: { select: { id: true } },
+          productIdentity: { select: { canonicalUrl: true } } },
+      });
+      if (!row) return null;
+      return mapImage({ id: row.id, url: row.url, imageKey: row.imageKey, scopeId: row.ownerId,
+        storedImageId: row.productImage?.id ?? null, listingUrl: row.productIdentity?.canonicalUrl });
+    },
+    async recoverItemImage(ownerId, wishlistId, expected, photo) {
+      return db.$transaction(async tx => {
+        const current = await lockPriceItem(tx, ownerId, wishlistId, expected.id);
+        if (!current || current.url !== expected.url) return null;
+        const saved = await tx.item.findUniqueOrThrow({ where: { id: expected.id },
+          select: { imageKey: true, productIdentityId: true, productImage: { select: { id: true } } } });
+        if (saved.imageKey === removedImage) return null;
+        if (saved.imageKey !== expected.imageKey) return saved.imageKey;
+        const attachedId = saved.productImage?.id;
+        if (attachedId !== (expected.storedImageId ?? undefined) || (!attachedId && !photo)) return null;
+
+        const imageKey = attachedId ? `mysql/${attachedId}.jpg` : newMysqlImageKey();
+        if (!attachedId && photo) {
+          await writeProductImage(tx, imageKey, current.ownerId, photo, expected.id, saved.productIdentityId ?? undefined);
+        }
+        await tx.item.update({ where: { id: expected.id }, data: { imageKey } });
+        return imageKey;
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
     },
     async create(ownerId, data, guest = true) {
       return db.$transaction(async (tx) => {
@@ -109,6 +151,10 @@ export function prismaWishlists(db: PrismaClient): WishlistRepository {
           const next = data.imageKey && mysqlImageId(data.imageKey);
           if (existing && existing.id !== next) await tx.productImage.delete({ where: { id: existing.id }, select: { id: true } });
           if (next && existing?.id !== next) await attachProductImage(tx, data.imageKey!, ownerId, id);
+          if (data.imageKey === null) data.imageKey = removedImage;
+        } else if (urlChanged) {
+          // A removal applies to the saved listing. A new link can have its own photo.
+          await tx.item.updateMany({ where: { id, imageKey: removedImage }, data: { imageKey: null } });
         }
         await tx.item.update({ where: { id }, data: { ...data, ...(urlChanged && { productIdentityId: identity?.id ?? null }) } });
         if (data.priceMinor !== null && data.priceMinor !== current.priceMinor) {
