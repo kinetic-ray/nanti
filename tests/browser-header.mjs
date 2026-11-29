@@ -179,6 +179,9 @@ try {
       assert.equal(new URL(page.url()).pathname, '/account');
       assert.equal(await page.locator('dialog[open]').count(), 0);
       assert.equal(await panel.isVisible(), false);
+      await page.goto(new URL('/', page.url()).href);
+      await page.waitForURL(url => url.pathname === '/');
+      await profile.waitFor({ state: 'visible' });
       await profile.click();
       await panel.getByRole('button', { name: 'Sign out', exact: true }).click();
       await header.getByRole('button', { name: 'Sign in', exact: true }).waitFor();
