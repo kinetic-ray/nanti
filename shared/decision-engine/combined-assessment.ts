@@ -6,6 +6,7 @@ import type {
 import type {
   FinancialAssessment,
 } from './financial-assessment.js';
+import type { FinancialResilience } from './financial-resilience.js';
 
 export type CombinedOutcome =
   | DecisionOutcome
@@ -18,12 +19,14 @@ export type CombinedAssessment = {
   outcome: CombinedOutcome;
   behavioral: BehavioralAssessment;
   financial: FinancialAssessment;
+  resilience?: FinancialResilience;
   actionId: string;
 };
 
 export function combineAssessments(
   behavioral: BehavioralAssessment,
   financial: FinancialAssessment,
+  resilience?: FinancialResilience,
 ): CombinedAssessment {
   const mode =
     financial.status === 'not_assessed'
@@ -38,6 +41,7 @@ export function combineAssessments(
     outcome: behavioral.outcome,
     behavioral,
     financial,
+    ...(resilience && { resilience }),
     actionId: behavioral.actionId,
   };
 
@@ -46,9 +50,11 @@ export function combineAssessments(
   );
 
   if (financial.status === 'risky') {
+    const provisionalUpfrontRisk = resilience?.upfrontPaymentEvidence === 'provisional' &&
+      resilience.status === 'potential_vulnerability';
     return {
       ...base,
-      outcome: financial.estimated || behavioral.outcome === 'unclear_need'
+      outcome: financial.estimated || provisionalUpfrontRisk || behavioral.outcome === 'unclear_need'
         ? 'should_wait'
         : 'do_not_buy_now',
       actionId: safetyNeed
@@ -78,13 +84,6 @@ export function combineAssessments(
     };
   }
 
-  if (
-    financial.status === 'not_assessed' ||
-    financial.status === 'insufficient_data'
-  ) {
-    return base;
-  }
-
   if (behavioral.outcome === 'can_wait') {
     return base;
   }
@@ -96,6 +95,19 @@ export function combineAssessments(
     behavioral.reasonIds.includes('impulse_risk_present');
 
   if (unresolvedProductIssue) {
+    return base;
+  }
+
+  if (resilience?.status === 'confirmed_vulnerability' && resilience.finding !== null) {
+    return {
+      ...base,
+      outcome: 'should_wait',
+      actionId: safetyNeed ? 'find_affordable_safe_alternative' : 'build_purchase_budget',
+    };
+  }
+
+  if (financial.status === 'not_assessed' || financial.status === 'insufficient_data' ||
+      resilience?.paymentEvidence === 'provisional') {
     return base;
   }
 

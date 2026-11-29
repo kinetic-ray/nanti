@@ -1,4 +1,5 @@
 import type { FinancialInput } from './financial-assessment.js';
+import type { ExpenseClassification } from '../financial-profile.js';
 
 type ProfileAmount = string | null;
 
@@ -100,6 +101,28 @@ function sumAmounts(
   }
 
   return total;
+}
+
+export type ResilienceExpenses = Readonly<Record<ExpenseClassification, number | null>>;
+
+export function adaptResilienceExpenses(expenses: FinancialProfileSource['expenses']): ResilienceExpenses | null {
+  if (!expenses?.confirmed) return null;
+
+  const groups: Record<ExpenseClassification, ProfileAmount[]> = {
+    essential: [], obligation: [], flexible: [], unclassified: [],
+  };
+  for (const { classification, monthlyAmount } of expenses.items) {
+    const group = classification === 'essential' || classification === 'obligation' || classification === 'flexible'
+      ? classification : 'unclassified';
+    // Confirmed expense sections treat blank rows as unused categories.
+    groups[group].push(monthlyAmount ?? '0');
+  }
+  return {
+    essential: sumAmounts(groups.essential),
+    obligation: sumAmounts(groups.obligation),
+    flexible: sumAmounts(groups.flexible),
+    unclassified: sumAmounts(groups.unclassified),
+  };
 }
 
 export function adaptFinancialProfile(

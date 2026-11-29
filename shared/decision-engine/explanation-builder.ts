@@ -320,6 +320,7 @@ export type DecisionExplanation = {
   financialReasons: readonly string[];
   action: string;
   financialNotice: string | null;
+  resilienceNotice: string | null;
 };
 
 export function buildExplanation(
@@ -327,9 +328,15 @@ export function buildExplanation(
   language: 'id' | 'en' = 'id',
 ): DecisionExplanation {
   const copy = (id: string, en: string) => language === 'id' ? id : en;
-  const { behavioral, financial, outcome, mode, actionId } = assessment;
+  const { behavioral, financial, resilience, outcome, mode, actionId } = assessment;
   const provisionalRisk = financial.estimated && financial.status === 'risky';
   const estimatedInstallmentRisk = provisionalRisk && financial.reasonIds.includes('installment_exceeds_monthly_surplus');
+  const estimatedCashRisk = !financial.estimated && resilience?.upfrontPaymentEvidence === 'provisional' &&
+    financial.reasonIds.includes('purchase_exceeds_safe_cash');
+  const confirmedBaselineRisk = financial.reasonIds.some(id =>
+    id === 'negative_monthly_surplus' || id === 'protected_reserve_not_met');
+  const leadWithInstallmentEstimate = estimatedInstallmentRisk &&
+    !(actionId === 'find_affordable_safe_alternative' && confirmedBaselineRisk);
   const provisionalReason = copy(
     'Perkiraan cicilannya melebihi uang yang tersisa tiap bulan.',
     'The estimated installment exceeds what you have left each month.',
@@ -337,14 +344,35 @@ export function buildExplanation(
   const translate = (ids: readonly string[]) =>
     [...new Set(ids.flatMap(id => {
       if (estimatedInstallmentRisk && id === 'installment_exceeds_monthly_surplus') return [provisionalReason];
+      if (estimatedCashRisk && id === 'purchase_exceeds_safe_cash') return [copy(
+        'Dengan perkiraan harga ini, uang di luar dana cadangan bisa kurang untuk membayar.',
+        'At the estimated price, you could be short of cash available outside your reserves.',
+      )];
       const reason = reasons[id];
       return reason ? [copy(...reason)] : [];
     }))].slice(0, 3);
 
   const behavioralReasons = translate(behavioral.reasonIds);
+  const repeatsReadiness = financial.status === 'risky' || (resilience?.finding === 'thin_accessible_buffer'
+    ? financial.remainingCash === 0 || financial.reasonIds.includes('purchase_consumes_cash_buffer')
+    : financial.remainingMonthlySurplus === 0 || financial.reasonIds.includes('installment_consumes_surplus'));
+  const resilienceReason = !resilience?.finding || repeatsReadiness ||
+    outcome === 'not_needed' || outcome === 'unclear_need' ? null
+    : resilience.paymentEvidence === 'provisional' ? copy(
+        'Dengan perkiraan ini, uang yang tersisa bisa terlalu sedikit untuk kebutuhan rutin dan pengeluaran mendadak.',
+        'At this estimate, you could have little money left for essentials and unexpected expenses.',
+      )
+    : resilience.finding === 'thin_repayment_buffer' ? copy(
+        'Cicilan baru ini bisa menyisakan sedikit ruang untuk kebutuhan rutin dan pengeluaran mendadak.',
+        'This new installment could leave little room for essentials and unexpected expenses.',
+      )
+    : copy(
+        'Setelah bayar, uang yang tersisa bisa terlalu sedikit untuk kebutuhan rutin dan pengeluaran mendadak.',
+        'After paying, you could have little money left for essentials and unexpected expenses.',
+      );
   const financialReasons = financial.estimated && financial.status === 'affordable'
     ? []
-    : translate(financial.reasonIds);
+    : translate(financial.reasonIds.filter(id => !resilienceReason || id !== 'purchase_within_available_budget'));
   const fitLimitation = behavioral.reasonIds.includes('product_fit_limitation');
   const mismatch = fitLimitation && behavioral.evidence.some(item =>
     item.flagId === 'product_mismatch' && item.effectiveWeight > 0,
@@ -352,6 +380,8 @@ export function buildExplanation(
   const replacement = behavioral.reasonIds.includes('replacement_confirmed');
   const financialLead = actionId === 'protect_financial_obligations' ||
     actionId === 'find_affordable_safe_alternative' || actionId === 'build_purchase_budget';
+  const resilienceLeads = !fitLimitation && financialLead && resilience?.status === 'confirmed_vulnerability' &&
+    resilienceReason !== null;
   const action = actions[actionId];
   const title = outcome === 'worth_considering' && fitLimitation
     ? mismatch
@@ -375,12 +405,13 @@ export function buildExplanation(
   return {
     title,
     primaryReason: fitLimitation ? fitReason
-      : estimatedInstallmentRisk ? provisionalReason
+      : leadWithInstallmentEstimate ? provisionalReason
+      : resilienceLeads ? resilienceReason
       : financialLead ? financialReasons[0] ?? behavioralReasons[0] ?? null
       : behavioralLead ?? financialReasons[0] ?? null,
     reasons: behavioralReasons,
     financialReasons,
-    action: estimatedInstallmentRisk
+    action: leadWithInstallmentEstimate
       ? copy(
           'Cek cicilan akhirnya di aplikasi penyedia sebelum memutuskan.',
           'Check the final installment in the provider’s app before deciding.',
@@ -391,5 +422,6 @@ export function buildExplanation(
       : mode === 'partial'
         ? copy('Pembayaran ini belum bisa dinilai sepenuhnya dari data yang ada.', 'There isn’t enough information for a full budget check.')
         : null,
+    resilienceNotice: resilienceLeads ? null : resilienceReason,
   };
 }

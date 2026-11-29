@@ -48,6 +48,7 @@ export type FinancialAssessment = {
   safeCash: number | null;
   remainingCash: number | null;
   remainingMonthlySurplus: number | null;
+  monthlyInstallment?: number;
   totalPurchaseCost: number | null;
   missingFields: readonly string[];
   reasonIds: readonly string[];
@@ -185,6 +186,11 @@ export function assessFinancialReadiness(
     ) {
       result.remainingCash =
         result.safeCash - downPayment;
+    }
+
+    if (validTerm && validAmount(budgetInstallment) && budgetInstallment > 0 &&
+        !missing.includes('validInstallmentTerms')) {
+      result.monthlyInstallment = budgetInstallment;
     }
 
     if (
