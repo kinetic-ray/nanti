@@ -130,6 +130,7 @@ export function resolveBehavioralDecision(
     answer('quality') === 'unknown' ||
     answer('quality') === 'concern';
 
+  const unresolvedConflict = reconciled.unresolvedConflicts.length > 0;
   let outcome: DecisionOutcome;
   let reason: string;
   let actionId: string;
@@ -143,6 +144,11 @@ export function resolveBehavioralDecision(
     outcome = 'worth_considering';
     reason = 'confirmed_safety_need';
     actionId = 'prioritize_safe_product';
+
+  } else if (unresolvedConflict) {
+    outcome = 'unclear_need';
+    reason = 'unresolved_evidence_conflict';
+    actionId = 'identify_expected_benefit';
 
   } else if (futureNeed) {
     outcome = 'can_wait';
@@ -250,7 +256,7 @@ export function resolveBehavioralDecision(
     }
   }
 
-  if (reconciled.unresolvedConflicts.length) {
+  if (unresolvedConflict && reason !== 'unresolved_evidence_conflict') {
     reasonIds.push('unresolved_evidence_conflict');
   }
 
@@ -276,11 +282,12 @@ export function resolveBehavioralDecision(
   return {
     version: decisionEngineVersion,
     outcome,
-    scores,
+    scores: unresolvedConflict && !confirmedSafety
+      ? { ...scores, need: null, urgency: null }
+      : scores,
     evidence,
     reasonIds: reasonIds.slice(0, 3),
     actionId,
-    unresolvedConflict:
-      reconciled.unresolvedConflicts.length > 0,
+    unresolvedConflict,
   };
 }

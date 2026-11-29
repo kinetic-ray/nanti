@@ -159,12 +159,19 @@ export function reconcileEvidence(
   const longTerm =
     getAnswer(normalizedSession, 'desire_duration') === 'long_term';
 
+  const newHobby = getAnswer(normalizedSession, 'hobby_activity') === 'new';
+
   return {
     session: normalizedSession,
     unresolvedConflicts,
     evidence: evidence.map(item => {
       if (
         suppressed.has(item.flagId) ||
+        (
+          newHobby &&
+          item.flagId === 'hobby_value' &&
+          item.sourceQuestionId === 'motivation'
+        ) ||
         (longTerm && item.dimension === 'impulse')
       ) {
         return {
