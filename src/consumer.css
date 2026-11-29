@@ -1579,3 +1579,62 @@ a.merchant {
   outline: 3px solid var(--focus);
   outline-offset: 3px;
 }
+
+
+/* Product preference confirmation */
+.preference-confirmed-intro {
+  display: grid;
+  justify-items: center;
+  gap: .75rem;
+  text-align: center;
+  color: var(--muted);
+}
+.preference-confirmed-intro .product-save-check {
+  width: 3.5rem;
+  height: 3.5rem;
+}
+.preference-confirmed-intro .product-save-check .icon {
+  width: 1.75rem;
+  height: 1.75rem;
+}
+.preference-confirmed-list {
+  display: grid;
+  gap: .4rem;
+  list-style: none;
+  padding: .75rem;
+  margin: .25rem 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.preference-confirmed-list li {
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+  padding: .65rem .75rem;
+  border-radius: .65rem;
+  overflow-wrap: anywhere;
+}
+.preference-confirmed-list li.is-primary {
+  background: var(--wash);
+  color: var(--accent);
+}
+.preference-confirmed-list li .icon {
+  flex: none;
+  color: var(--accent);
+}
+.preference-confirmed-list li small {
+  display: block;
+  font-size: .75rem;
+  font-weight: 700;
+  margin-bottom: .2rem;
+}
+.preference-confirmed-list li strong {
+  font-weight: 600;
+}
+.product-preference-flow:has(.preference-confirmed-intro) .product-preference-actions > button {
+  width: 100%;
+}
+.consumer dialog.product-preference-dialog:has(.preference-confirmed-intro) .dialog-header h2 {
+  font-size: 1.4rem;
+  line-height: 1.3;
+}

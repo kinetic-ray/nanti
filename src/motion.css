@@ -1,0 +1,113 @@
+/* Nanti Global Motion System — opt-in */
+
+.motion-success-surface {
+  position: relative;
+  animation: nanti-pop .55s cubic-bezier(.2,1.5,.5,1) both;
+}
+.motion-success-surface::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 2px solid currentColor;
+  border-radius: 50%;
+  pointer-events: none;
+  animation: nanti-ripple .8s .2s ease-out both;
+}
+.icon.motion-success {
+  animation: nanti-reveal .4s .22s ease-out both;
+}
+.icon.motion-pop {
+  animation: nanti-pop .45s cubic-bezier(.2,1.5,.5,1) both;
+}
+.icon.motion-shake {
+  animation: nanti-shake .45s ease both;
+}
+.icon.motion-bounce {
+  animation: nanti-bounce .55s ease both;
+}
+.icon.motion-spin {
+  animation: nanti-spin .8s ease-in-out both;
+}
+.icon.motion-pulse {
+  animation: nanti-pulse .55s ease both;
+}
+.icon.motion-slide {
+  animation: nanti-slide .35s ease-out both;
+}
+.icon.motion-spark {
+  animation: nanti-spark .55s ease-out both;
+}
+
+@keyframes nanti-pop {
+  from { scale: .35; opacity: 0; }
+  to { scale: 1; opacity: 1; }
+}
+@keyframes nanti-ripple {
+  from { scale: .85; opacity: .4; }
+  to { scale: 1.3; opacity: 0; }
+}
+@keyframes nanti-reveal {
+  from { clip-path: inset(0 100% 0 0); opacity: 0; }
+  to { clip-path: inset(0); opacity: 1; }
+}
+@keyframes nanti-shake {
+  20%, 60% { translate: -3px 0; }
+  40%, 80% { translate: 3px 0; }
+}
+@keyframes nanti-bounce {
+  35% { translate: 0 -6px; }
+  65% { translate: 0 2px; }
+}
+@keyframes nanti-spin {
+  to { rotate: 360deg; }
+}
+@keyframes nanti-pulse {
+  50% { scale: 1.2; }
+}
+@keyframes nanti-slide {
+  from { translate: -6px 0; opacity: 0; }
+  to { translate: 0 0; opacity: 1; }
+}
+@keyframes nanti-spark {
+  from { scale: .4; rotate: -30deg; opacity: 0; }
+  to { scale: 1; rotate: 0deg; opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .icon[class*="motion-"],
+  .motion-success-surface {
+    animation: none;
+  }
+  .motion-success-surface::after {
+    display: none;
+  }
+}
+
+/* Reusable animated SVG check */
+.motion-success-surface {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+}
+.icon.motion-check-svg {
+  display: block;
+  position: static;
+  width: 1.75rem;
+  height: 1.75rem;
+  margin: 0;
+  flex: none;
+}
+.motion-check-svg path {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: nanti-check-draw .45s .25s ease-out forwards;
+}
+@keyframes nanti-check-draw {
+  to { stroke-dashoffset: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .motion-check-svg path {
+    animation: none;
+    stroke-dashoffset: 0;
+  }
+}

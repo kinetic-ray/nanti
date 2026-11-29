@@ -122,9 +122,21 @@ export function ProductPreferenceFlow({ item, listId, currency, step, setStep, b
   </div>;
 
   if (step === 'confirmed') return <div className="product-preference-flow">
-    <p className="product-save-confirmation"><span className="product-save-check"><Icon name="check" /></span>
-      {t(confirmed?.selected.length ? 'This helps Nanti understand what you like about this product.' : 'Your product preferences were cleared.')}</p>
-    {Boolean(confirmed?.selected.length) && <ProductPreferenceSummary preferences={confirmed} category={item.productPreferenceCategory} />}
+    <div className="preference-confirmed-intro">
+      <span className="product-save-check motion-success-surface" aria-hidden="true"><Icon name="check" motion="success" /></span>
+      <p>{t(confirmed?.selected.length ? 'This helps Nanti understand what you like about this product.' : 'Your product preferences were cleared.')}</p>
+    </div>
+    {confirmed && confirmed.selected.length > 0 && <ul className="preference-confirmed-list">
+      {[...confirmed.selected].sort((a, b) => Number(b === confirmed.primary) - Number(a === confirmed.primary)).map(id =>
+        <li key={id} className={id === confirmed.primary ? 'is-primary' : undefined}>
+          <Icon name={id === confirmed.primary ? 'bookmark' : 'check'} />
+          <div>
+            {id === confirmed.primary && <small>{t('Top priority')}</small>}
+            <strong>{t(preferenceLabel(id, item.productPreferenceCategory))}</strong>
+          </div>
+        </li>
+      )}
+    </ul>}
     <div className="form-actions product-preference-actions">
       <button type="button" className="primary" onClick={close}>{t('Back to wishlist')}</button>
     </div>
