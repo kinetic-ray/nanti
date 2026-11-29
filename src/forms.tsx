@@ -8,13 +8,15 @@ import { api, errorMessage } from './api.js';
 import { useLocale } from './locale.js';
 import { formatProductPriceInput, normalizeProductPriceInput } from './product-price-input.js';
 import { photoDataUrl } from './creator-photo.js';
+import { preferenceStepTitles, ProductPreferenceFlow } from './product-preferences.js';
+import type { AddedProduct, PreferenceStep, ProductPreferencesSaved } from './product-preferences.js';
 
 const dialogHistoryStack: string[] = [];
 let pendingDialogHistoryCleanup = 0;
 
-export function Dialog({ title, busy, close, children, className, focusHeading = false, headerAction, closeOnCancel = true }: {
+export function Dialog({ title, busy, close, children, className, focusHeading = false, focusTitleOnChange = false, headerAction, closeOnCancel = true }: {
   title: string; busy: boolean; close: () => void; children: ReactNode;
-  className?: string; focusHeading?: boolean; headerAction?: ReactNode; closeOnCancel?: boolean;
+  className?: string; focusHeading?: boolean; focusTitleOnChange?: boolean; headerAction?: ReactNode; closeOnCancel?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
@@ -78,6 +80,9 @@ export function Dialog({ title, busy, close, children, className, focusHeading =
       if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus({ preventScroll: true });
     };
   }, [focusHeading]);
+  useLayoutEffect(() => {
+    if (focusTitleOnChange) titleRef.current?.focus();
+  }, [title, focusTitleOnChange]);
   return (
     <dialog ref={ref} className={className} aria-labelledby={heading} onCancel={(event) => {
       event.stopPropagation();
@@ -85,7 +90,7 @@ export function Dialog({ title, busy, close, children, className, focusHeading =
       if (!busy && closeOnCancel) close();
     }}>
       <div className="dialog-header">
-        <h2 ref={titleRef} id={heading} tabIndex={focusHeading ? -1 : undefined}>{title}</h2>
+        <h2 ref={titleRef} id={heading} tabIndex={focusHeading || focusTitleOnChange ? -1 : undefined}>{title}</h2>
         {headerAction}
       </div>
       <div className="dialog-content">{children}</div>
@@ -137,14 +142,16 @@ export function ListForm({ list, close, save }: {
   );
 }
 
-export function ItemForm({ item, initialUrl, listId, currency, existingItems, close, save }: {
+export function ItemForm({ item, initialUrl, listId, currency, existingItems, detailsLoading, close, save, onPreferencesSaved }: {
   item?: Item;
   initialUrl?: string;
   existingItems?: Item[];
+  detailsLoading: boolean;
   listId: string;
   currency: Currency;
   close: () => void;
-  save: (data: ItemSaveInput, requestKey?: string) => Promise<void>;
+  save: (data: ItemSaveInput, requestKey?: string) => Promise<AddedProduct | void>;
+  onPreferencesSaved: ProductPreferencesSaved;
 }) {
   const { t, money, language, error: localError } = useLocale();
   const [url, setUrl] = useState(item?.url ?? initialUrl ?? '');
@@ -165,6 +172,9 @@ export function ItemForm({ item, initialUrl, listId, currency, existingItems, cl
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [saveStage, setSaveStage] = useState<'save' | 'photo' | null>(null);
+  const [added, setAdded] = useState<AddedProduct>();
+  const [preferenceStep, setPreferenceStep] = useState<PreferenceStep>('success');
+  const [savingPreferences, setSavingPreferences] = useState(false);
   const nameInput = useRef<HTMLInputElement>(null);
   const pastePending = useRef(false);
   const submitting = useRef(false);
@@ -310,27 +320,23 @@ export function ItemForm({ item, initialUrl, listId, currency, existingItems, cl
         saveRequestKey.current = crypto.randomUUID();
       }
       const requestKey = item ? undefined : saveRequestKey.current ?? (saveRequestKey.current = crypto.randomUUID());
+      let savedImageKey = imageKey;
       if (uploadedImage) {
         setSaveStage('photo');
-        const result = await fetch('/api/uploads/product-image/content', {
+        const uploadResponse = await fetch('/api/uploads/product-image/content', {
           method: 'POST', headers: { 'Content-Type': 'image/jpeg', 'X-Nanti-Request': '1' }, body: uploadedImage.blob,
         }).catch(() => { throw new Error('Could not reach Nanti. Try again.'); });
-        const upload = await result.json().catch(() => null);
-        if (!result.ok || typeof upload?.key !== 'string') throw new Error(upload?.error ?? 'Image upload failed. Try again.');
+        const upload = await uploadResponse.json().catch(() => null);
+        if (!uploadResponse.ok || typeof upload?.key !== 'string') throw new Error(upload?.error ?? 'Image upload failed. Try again.');
         const { key } = upload;
+        savedImageKey = key;
         setUploadedImage(null);
         setImageKey(key);
         saveFingerprint.current = fingerprintFor(key, false);
         setSaveStage('save');
-        await save({ name, url: originalUrl, priceMinor, quantity: Number(quantity), imageKey: key, sellerName,
-          ...(publicTitle && { publicTitle }),
-          ...(verifiedListing && { verifiedListing }),
-          ...(publicPriceProof && { publicPriceProof }),
-          ...(importedPrice && priceMinor !== null && { priceSource: 'imported_unverified' }) }, requestKey);
-        return;
       }
-      await save({ name, url: originalUrl, priceMinor, quantity: Number(quantity), sellerName,
-        ...((!item || removedPhoto || imageKey !== (item.imageKey ?? null)) && { imageKey }),
+      const result = await save({ name, url: originalUrl, priceMinor, quantity: Number(quantity), sellerName,
+        ...((!item || removedPhoto || uploadedImage || savedImageKey !== (item.imageKey ?? null)) && { imageKey: savedImageKey }),
         ...(publicTitle && { publicTitle }),
         ...(verifiedListing && { verifiedListing }),
         ...(publicPriceProof && { publicPriceProof }),
@@ -343,7 +349,8 @@ export function ItemForm({ item, initialUrl, listId, currency, existingItems, cl
             shopeeProductUrl: preview.productUrl,
             shopeeImage: { url: preview.imagePath, proof: preview.shopeeImageProof },
           }) }),
-          ...(importedPrice && priceMinor !== null && { priceSource: 'imported_unverified' }) }, requestKey);
+        ...(importedPrice && priceMinor !== null && { priceSource: 'imported_unverified' }) }, requestKey);
+      if (result) setAdded(result);
     } catch (failure) {
       setError(errorMessage(failure));
     } finally {
@@ -353,8 +360,15 @@ export function ItemForm({ item, initialUrl, listId, currency, existingItems, cl
     }
   }
 
+  const reloadedItem = added && existingItems?.find(entry => entry.id === added.item.id);
   return (
-    <Dialog title={t(item ? 'Edit product' : 'Add product')} busy={busy} close={close} className="import-dialog" closeOnCancel={false}>
+    <Dialog title={t(added ? preferenceStepTitles[preferenceStep] : item ? 'Edit product' : 'Add product')}
+      busy={busy || savingPreferences} close={close} className={added ? 'product-preference-dialog' : 'import-dialog'}
+      closeOnCancel={Boolean(added)} focusTitleOnChange={Boolean(added)}>
+      {added ? <ProductPreferenceFlow item={reloadedItem ?? added.item}
+        listId={listId} currency={currency} step={preferenceStep} setStep={setPreferenceStep} busy={savingPreferences} onBusy={setSavingPreferences}
+        onSaved={onPreferencesSaved} close={close} photoUnavailable={added.photoUnavailable}
+        waitingForItemDetails={detailsLoading && !reloadedItem} /> :
       <form noValidate autoComplete="off" aria-busy={busy || looking} onSubmit={submit}>
         <label>{t(item ? 'Product link' : 'Paste a product link')}
           <input type="url" name="product-url" value={url} maxLength={2048} placeholder="https://…" spellCheck={false}
@@ -485,7 +499,7 @@ export function ItemForm({ item, initialUrl, listId, currency, existingItems, cl
           <button type="button" disabled={busy} onClick={close}>{t('Cancel')}</button>
           {showDetails && <button className="primary" disabled={busy || looking}>{t(busy ? saveStage === 'photo' ? 'Uploading product photo…' : item ? 'Saving changes…' : 'Saving product…' : 'Save product')}</button>}
         </div>
-      </form>
+      </form>}
     </Dialog>
   );
 }

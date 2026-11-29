@@ -52,6 +52,16 @@ try {
   await form.getByText('Dari halaman toko · belum terverifikasi', { exact: true }).first().waitFor();
   if (artifacts) await page.screenshot({ path: join(artifacts, 'tokopedia-preview.png'), fullPage: true });
   await form.getByRole('button', { name: 'Simpan produk', exact: true }).click();
+  const added = page.getByRole('dialog', { name: 'Barang sudah ditambahkan!', exact: true });
+  await added.getByText('Charger INNERGIE 180W fixture', { exact: true }).waitFor();
+  await added.locator('.product-media img').evaluate(image => image.decode());
+  await added.getByRole('button', { name: 'Kenapa kamu suka barang ini?', exact: true }).click();
+  const preferences = page.getByRole('dialog', { name: 'Apa yang bikin kamu suka barang ini?', exact: true });
+  await preferences.getByRole('checkbox', { name: 'Desainnya', exact: true }).check();
+  await preferences.getByRole('button', { name: 'Lanjut', exact: true }).click();
+  const confirmed = page.getByRole('dialog', { name: 'Preferensimu sudah tersimpan!', exact: true });
+  await confirmed.getByText('Prioritas utama', { exact: true }).waitFor();
+  await confirmed.getByRole('button', { name: 'Kembali ke wishlist', exact: true }).click();
 
   const title = page.getByRole('heading', { name: 'Charger INNERGIE 180W fixture', exact: true });
   await title.waitFor();
@@ -59,6 +69,7 @@ try {
   const item = saved.items.find(entry => entry.name === 'Charger INNERGIE 180W fixture');
   assert.ok(item?.id);
   assert.equal(item.priceMinor, 173_500_000);
+  assert.deepEqual(item.productPreferences, { selected: ['design'], primary: 'design' });
   assert.match(item.imageKey, /^mysql\//u);
   assert.equal(item.url, listing);
   const row = page.locator('.products li').filter({ has: title });

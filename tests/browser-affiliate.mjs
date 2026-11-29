@@ -56,6 +56,11 @@ const button = (root, name) => root.getByRole('button', { name, exact: true });
 const dialog = (root, name) => root.getByRole('dialog', { name, exact: true });
 const headers = { 'X-Nanti-Request': '1' };
 const show = locator => locator.waitFor({ state: 'visible' });
+async function dismissAddedProduct(page, title) {
+  const added = dialog(page, 'Barang sudah ditambahkan!');
+  await show(added.getByText(title, { exact: true }));
+  await button(added, 'Nanti aja').click();
+}
 await admin.addInitScript({ path: createRequire(import.meta.url).resolve('axe-core/axe.min.js') });
 async function axe() {
   const violations = await admin.evaluate(async () => (await window.axe.run(document, {
@@ -78,6 +83,7 @@ try {
   await button(form, 'Cek link produk').click();
   await show(form.getByText(title, { exact: true }));
   await button(form, 'Simpan produk').click();
+  await dismissAddedProduct(shopper, title);
   await show(shopper.getByRole('heading', { name: title }));
   const [list] = await (await shopper.request.get('/api/wishlists')).json();
   const [item] = (await (await shopper.request.get('/api/wishlists/' + list.id)).json()).items;

@@ -246,7 +246,7 @@ export function FinancialProfile() {
   }
 
   const summaryDescription = freeBudget === null
-    ? l('Lengkapi keuangan bulananmu untuk melihat perkiraannya.', 'Fill in your monthly finances to see an estimate.')
+    ? l('Lengkapi informasi keuanganmu untuk mengetahui sisa uang setiap bulan.', 'Fill in your monthly finances to see an estimate.')
     : BigInt(freeBudget) < 0n
       ? l('Pengeluaran dan alokasi bulananmu melebihi penghasilan.', 'Your monthly expenses and allocations exceed your income.')
       : l('Setelah kebutuhan, cicilan, dan tabungan.', 'After expenses, installments, and savings.');
@@ -284,7 +284,7 @@ export function FinancialProfile() {
 
             <section className="fp-section" aria-labelledby="fp-monthly-heading">
               <div className="fp-section-heading"><h3 id="fp-monthly-heading">{l('Keuangan bulanan', 'Monthly finances')}</h3>
-                <p>{l('Informasi utama untuk memahami kemampuan belanjamu.', 'The key details for understanding your spending capacity.')}</p>
+                <p>{l('Kenali kemampuan belanjamu dari penghasilan dan pengeluaran bulanan.', 'The key details for understanding your spending capacity.')}</p>
               </div>
               <div className="fp-accordion">
                 {(['income', 'expenses', 'debts', 'savings'] as const).map(key => {
@@ -301,7 +301,7 @@ export function FinancialProfile() {
   <span>{title}</span>
   {key === 'income' && profile?.income?.stability == null && (
     <small className="fp-incomplete-note">
-      {l('Pola penghasilan belum dipilih', 'Income pattern not selected')}
+      {l('Pilih pola penghasilanmu', 'Income pattern not selected')}
     </small>
   )}
 </span><span className="fp-parent-value">{unknown ? l('Belum diisi', 'Not filled in') : formatRupiah(amount)}</span>
@@ -309,7 +309,7 @@ export function FinancialProfile() {
                     </button></h4>
                     {expandedNow && <div id={`fp-panel-${key}`} className="fp-panel">
                       {key === 'income' && <>
-                        <p className="fp-helper">{l('Masukkan uang yang biasanya kamu terima setelah potongan.', 'Enter the money you usually receive after deductions.')}</p>
+                        <p className="fp-helper">{l('Masukkan penghasilan bersih yang kamu terima setiap bulan.', 'Enter the money you usually receive after deductions.')}</p>
                         <div className="fp-edit-list">{drafts.income.items.map(item => <div className="fp-edit-row" key={item.id}>
                           <label className="fp-text-field"><span>{l('Sumber penghasilan', 'Income source')}</span>
                             <input value={item.name} maxLength={80} onChange={event => changeIncomeItem(item.id, { name: event.target.value })} /></label>

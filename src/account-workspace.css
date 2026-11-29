@@ -327,3 +327,46 @@
   font-weight: 500;
   line-height: 1.5;
 }
+
+
+/* Account workspace UI polish */
+.consumer .account-workspace .account-panel .account-import {
+  padding: 1rem;
+  margin-block: 1.5rem .5rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--mint) 35%, var(--paper));
+}
+
+.consumer .account-workspace .account-panel > p[role="status"],
+.consumer .account-workspace .account-panel > p[role="alert"] {
+  margin-block: 0 1rem;
+}
+
+.consumer .account-workspace .fp-amount-control,
+.consumer .account-workspace .fp-text-field input,
+.consumer .account-workspace .fp-select-field select,
+.consumer .account-workspace .fp-classification select {
+  box-sizing: border-box;
+  height: 44px;
+  min-height: 44px;
+  border-radius: 8px;
+  font-size: .875rem;
+  font-weight: 500;
+}
+
+.consumer .account-workspace .fp-amount-control input {
+  height: 40px;
+  min-height: 40px;
+  font-size: .875rem;
+  font-weight: 500;
+}
+
+.consumer .account-workspace .fp-classification select {
+  color: var(--ink);
+  padding-inline: .65rem;
+}
+
+.consumer .account-workspace .fp-helper {
+  line-height: 1.6;
+}

@@ -12,6 +12,7 @@ import { LocaleProvider, useLocale } from './locale.js';
 import { HeaderActions } from './header-actions.js';
 import type { Message } from './messages.js';
 import type { IntelligenceDrafts, IntelligenceSelection } from './intelligence.js';
+import type { AddedProduct, ProductPreferencesSaved } from './product-preferences.js';
 import { AccountDialog, AccountSignInPage, accountWorkspaceReturnKey, announceAuthChange, authChangeKey, authNotices, hasAccountRecovery } from './account.js';
 import type { AuthNotice } from './account.js';
 import type { AccountStatus } from '../shared/account.js';
@@ -402,17 +403,34 @@ function App() {
     finish('Wishlist created.');
   }
 
-  async function saveItem(data: ItemSaveInput, requestKey?: string) {
+  async function saveItem(data: ItemSaveInput, requestKey?: string): Promise<AddedProduct | void> {
     if (editor?.kind !== 'item') return;
     const { item, list } = editor;
     const endpoint = `/wishlists/${list.id}/items`;
     const result = await api<{ photoStatus: 'saved' | 'unavailable' } | undefined>(
       item ? `${endpoint}/${item.id}` : endpoint, { method: item ? 'PUT' : 'POST', data, requestKey },
     );
+    if (!item && requestKey) {
+      setDetailLoading(true);
+      refresh();
+      const { name, url, priceMinor, quantity, imageKey } = data;
+      return {
+        item: { id: requestKey, name: name.trim(), url, priceMinor, quantity, imageKey,
+          ...(result?.photoStatus === 'saved' && { hasStoredPhoto: true }) },
+        photoUnavailable: result?.photoStatus === 'unavailable',
+      };
+    }
     refresh();
     finish(result?.photoStatus === 'unavailable' ? 'Product added without its store photo.' :
       item ? 'Product updated.' : 'Product added.');
   }
+
+  const onPreferencesSaved: ProductPreferencesSaved = (listId, itemId, productPreferences) => {
+    setDetail(current => current?.id === listId ? {
+      ...current, items: current.items.map(item => item.id === itemId ? { ...item, productPreferences } : item),
+    } : current);
+    refresh();
+  };
 
   async function remove() {
     if (editor?.kind !== 'delete') return;
@@ -625,8 +643,8 @@ function App() {
       <div hidden={sessionRefreshing || Boolean(sessionError)}>
         {editor?.kind === 'list' && <ListForm list={editor.list} close={() => setEditor(null)} save={saveList} />}
         {editor?.kind === 'item' && <ItemForm item={editor.item} initialUrl={!editor.item ? sharedDraft ?? undefined : undefined} listId={editor.list.id} currency={editor.list.currency}
-          existingItems={detail?.id === editor.list.id ? detail.items : undefined}
-          close={() => { setSharedDraft(null); setEditor(null); }} save={saveItem} />}
+          existingItems={detail?.id === editor.list.id ? detail.items : undefined} detailsLoading={detailLoading}
+          close={() => { setSharedDraft(null); setEditor(null); }} save={saveItem} onPreferencesSaved={onPreferencesSaved} />}
         {editor?.kind === 'delete' && <DeleteForm name={editor.item?.name ?? editor.list.name}
           wishlist={!editor.item} close={() => setEditor(null)} remove={remove} />}
         {editor?.kind === 'privacy' && <PrivacyForm signedIn={Boolean(accountStatus?.account)} close={() => setEditor(null)} cleared={() => {
@@ -634,7 +652,7 @@ function App() {
         }} />}
         {tools && openList && <Suspense fallback={<p role="status" className="sr-only">{t('Opening purchase tools…')}</p>}>
           <PurchaseTools list={openList} lists={savedLists ?? []} selection={tools} close={() => setTools(null)} drafts={drafts}
-            onPriceUpdate={() => setRevision(value => value + 1)} />
+            onPriceUpdate={() => setRevision(value => value + 1)} onPreferencesSaved={onPreferencesSaved} />
         </Suspense>}
         {alertsOpen && <Suspense fallback={<p role="status" className="sr-only">{t('Loading price alerts…')}</p>}>
           <PriceAlerts close={() => setAlertsOpen(false)} onRead={() => setRevision(value => value + 1)} />

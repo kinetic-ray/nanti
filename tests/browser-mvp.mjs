@@ -64,6 +64,7 @@ async function add(name, price, url) {
   await form.getByLabel('Nama produk').fill(name);
   await form.getByLabel(/Harga satuan/).fill(price);
   await button(form, 'Simpan produk').click();
+  await button(modal('Barang sudah ditambahkan!'), 'Nanti aja').click();
   await visible(page.getByRole('heading', { name, exact: true }));
 }
 
@@ -104,6 +105,7 @@ try {
   await axis(390);
   if (artifacts) await page.screenshot({ path: join(artifacts, 'import-review-390.png') });
   await button(imported, 'Simpan produk').click();
+  await button(modal('Barang sudah ditambahkan!'), 'Nanti aja').click();
   await visible(page.getByRole('heading', { name: 'Lampu fixture IKEA', exact: true }));
   await page.setViewportSize({ width: 1280, height: 900 });
   await button(page, 'Edit Lampu manual').click();
