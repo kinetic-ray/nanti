@@ -38,11 +38,15 @@ describe('financial profile', () => {
     };
     const token = authToken();
     const sessionHash = tokenHash(token);
-    const accounts = { session: vi.fn(async (hash: string) => hash === sessionHash ? { userId: 'member-1' } : null) };
+    const accounts = { session: vi.fn(async (hash: string) => hash === sessionHash
+      ? { userId: 'member-1', tokenHash: sessionHash } : null) };
     const app = express().use(cookieParser(), express.json(),
       express.Router().use('/account/financial-profile', financialProfileRoutes(accounts as unknown as Accounts, profiles as never, false)));
 
-    await request(app).get('/account/financial-profile/').expect(401);
+    const unauthorized = await request(app).get('/account/financial-profile/').expect(401);
+    expect(unauthorized.get('X-Nanti-Session-Scope')).toBeUndefined();
+    await request(app).get('/account/financial-profile/').set('Cookie', `nanti-user=${token}`).expect(200)
+      .expect('X-Nanti-Session-Scope', tokenHash(sessionHash));
     await request(app).put('/account/financial-profile/savings').send({ monthlyAmount: '0' }).expect(401);
     await request(app).put('/account/financial-profile/savings').set('Cookie', `nanti-user=${token}`)
       .send({ monthlyAmount: '0' }).expect(200);

@@ -11,13 +11,16 @@ const token = z.string().regex(/^[A-Za-z0-9_-]{43}$/u);
 export function financialProfileRoutes(accounts: Accounts, profiles: FinancialProfileRepository, secure: boolean) {
   const router = Router();
   const cookieName = secure ? '__Host-nanti-user' : 'nanti-user';
-  async function getUserId(request: Request) {
+  async function getUserId(request: Request, response: Response) {
     const parsed = token.safeParse(request.cookies?.[cookieName]);
     if (!parsed.success) return null;
-    return (await accounts.session(tokenHash(parsed.data)))?.userId ?? null;
+    const current = await accounts.session(tokenHash(parsed.data));
+    if (!current) return null;
+    if (request.method === 'GET') response.set('X-Nanti-Session-Scope', tokenHash(current.tokenHash));
+    return current.userId;
   }
   async function authorized(req: Request, res: Response) {
-    const userId = await getUserId(req);
+    const userId = await getUserId(req, res);
     if (!userId) {
       res.status(401).json({ error: 'Sign in to continue.' });
       return null;

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ChevronDown, Plus, Trash2 } from 'lucide-react';
-import { api, errorMessage } from './api.js';
+import { api, errorMessage, financialProfilePath } from './api.js';
 import { useLocale } from './locale.js';
 import type {
   AdditionalSection, DebtItem, DebtSection, ExpenseClassification, ExpenseItem, ExpenseSection,
@@ -121,7 +121,9 @@ export function FinancialProfile() {
     const controller = new AbortController();
     setLoad('loading');
     setError('');
-    api<FinancialProfile>('/account/financial-profile', { signal: controller.signal }).then(saved => {
+    api<FinancialProfile>(financialProfilePath, {
+      signal: controller.signal, reuse: attempt > 0 ? 'refresh' : 'fresh',
+    }).then(saved => {
       if (controller.signal.aborted) return;
       setProfile(saved);
       setDrafts(draftsFrom(saved));

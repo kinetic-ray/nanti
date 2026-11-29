@@ -99,6 +99,20 @@ try {
   await decision.getByText('Question 2', { exact: true }).waitFor();
   assert.equal(await focused(), true);
   const firstQuestion = await heading.innerText();
+  const revalidation = page.waitForResponse(response => new URL(response.url()).pathname === '/api/account');
+  await page.evaluate(() => {
+    const currentTime = Date.now;
+    let visibility = 'hidden';
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => visibility });
+    document.dispatchEvent(new Event('visibilitychange'));
+    Date.now = () => currentTime() + 301_000;
+    visibility = 'visible';
+    document.dispatchEvent(new Event('visibilitychange'));
+    Date.now = currentTime;
+    delete document.visibilityState;
+  });
+  await revalidation;
+  await decision.getByRole('heading', { name: firstQuestion, exact: true }).waitFor();
   await decision.locator('.decision-v2-option').first().click();
   await decision.getByText('Question 3', { exact: true }).waitFor();
   assert.equal(await focused(), true);
@@ -143,7 +157,9 @@ try {
   assert.match(await credit.innerText(), /This is an estimate\. Check the final amount/);
   assert.match(await impact.innerText(), /Estimated total payment\s+From IDR\s+1,060,000\.53/);
   financialProfile = { ...profile, income: { ...profile.income, items: [{ monthlyNet: '2200000' }] } };
-  await button('Refresh data').click();
+  await page.evaluate(() => window.dispatchEvent(new StorageEvent('storage', {
+    key: 'nanti:financial-profile-changed', newValue: 'fixture-save-in-another-tab',
+  })));
   await decision.getByRole('heading', { name: 'Best to wait', exact: true }).waitFor();
   const recommendation = decision.locator('.decision-v2-recommendation');
   assert.match(await recommendation.innerText(), /The estimated installment exceeds what you have left each month/);

@@ -298,6 +298,17 @@ describe.skipIf(!databaseUrl)('Consumer accounts over HTTP and MySQL', () => {
     const otherDevice = await signIn('google', subject);
     const expired = await signIn('google', subject);
     await db.userSession.update({ where: { tokenHash: tokenHash(expired.split('=')[1]!) }, data: { expiresAt: new Date(0) } });
+    const verified = await http.get(path).set('Cookie', session).expect(200).expect('Cache-Control', 'no-store');
+    const scope = verified.get('X-Nanti-Session-Scope');
+    expect(scope).toMatch(/^[a-f0-9]{64}$/u);
+    expect(scope).not.toBe(tokenHash(session.split('=')[1]!));
+    expect(Number(verified.get('X-Nanti-Session-Expires'))).toBeGreaterThan(Date.now());
+    const deviceStatus = await http.get(path).set('Cookie', otherDevice).expect(200);
+    expect(deviceStatus.get('X-Nanti-Session-Scope')).not.toBe(scope);
+    const expiredStatus = await http.get(path).set('Cookie', expired).expect(200);
+    expect(expiredStatus.get('X-Nanti-Session-Scope')).toBeUndefined();
+    await http.post('/api/session').set(mutation).set('Cookie', session).send({}).expect(200)
+      .expect('X-Nanti-Session-Scope', scope!);
     await http.get('/api/wishlists').set('Cookie', `${expired}; ${guest}`).expect(401);
     await http.post(`${path}/logout`).set(mutation).set('Cookie', otherDevice).send({}).expect(204);
     await http.get('/api/wishlists').set('Cookie', otherDevice).expect(401);
@@ -310,6 +321,8 @@ describe.skipIf(!databaseUrl)('Consumer accounts over HTTP and MySQL', () => {
     await http.get(path).set('Cookie', session).expect(200).expect(({ body }) => expect(body.account.displayName).toBe('Edited name'));
     const list = (await http.post('/api/wishlists').set(mutation).set('Cookie', session)
       .send({ name: 'Delete this list', currency: 'IDR' }).expect(201)).body;
+    await http.get(`/api/wishlists/${list.id}`).set('Cookie', session).expect(200)
+      .expect('X-Nanti-Session-Scope', scope!).expect('Cache-Control', 'no-store');
     const original = `https://www.ikea.com/us/en/p/fixture-${Math.floor(10_000_000 + Math.random() * 90_000_000)}/`;
     await http.post(`/api/wishlists/${list.id}/items`).set(mutation).set('Cookie', session)
       .send({ name: 'Fixture product', priceMinor: 120, quantity: 1, url: original }).expect(201);

@@ -1,11 +1,12 @@
 import { createRoot } from 'react-dom/client';
-import { lazy, Suspense, useEffect, useId, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { SetStateAction } from 'react';
 import { Check, ChevronDown } from 'lucide-react';
 import { safeProductUrl } from '../shared/wishlist.js';
 import { sharedProductLink } from './share-target.js';
 import type { Currency, Item, ItemSaveInput, Wishlist, WishlistSummary } from '../shared/wishlist.js';
-import { api, errorMessage } from './api.js';
+import { accountVerification, api, clearPrivateReads, clearSessionReads, errorMessage,
+  sessionFreshness, sessionInvalidated } from './api.js';
 import { DeleteForm, ItemForm, ListForm, PrivacyForm } from './forms.js';
 import { LocaleProvider, useLocale } from './locale.js';
 import { HeaderActions } from './header-actions.js';
@@ -48,9 +49,17 @@ type Editor =
   | { kind: 'privacy' }
   | { kind: 'delete'; list: WishlistSummary; item?: Item };
 
-const sessionCache: { account: AccountStatus | null; lists: WishlistSummary[] | null; identity: string | null; validatedAt: number } = {
-  account: null, lists: null, identity: null, validatedAt: 0,
+const sessionCache: { account: AccountStatus | null; lists: WishlistSummary[] | null; identity: string | null } = {
+  account: null, lists: null, identity: null,
 };
+
+function canReuseSession() {
+  const verified = accountVerification();
+  const now = Date.now();
+  return sessionCache.account !== null && verified !== null &&
+    now < verified.checkedAt + sessionFreshness &&
+    (!sessionCache.account.account || Boolean(verified.scope && now < verified.expires));
+}
 
 function WishlistPicker({ lists, activeId, label, onChange }: {
   lists: WishlistSummary[]; activeId: string; label: string; onChange: (id: string) => void;
@@ -137,15 +146,16 @@ function RouteLoading({ label, storefront = false }: { label: Message; storefron
 
 function App() {
   const { t, error, money, number } = useLocale();
-  const [lists, setListsState] = useState<WishlistSummary[] | null>(() => sessionCache.lists);
+  const [savedLists, setListsState] = useState<WishlistSummary[] | null>(() => canReuseSession() ? sessionCache.lists : null);
   const [sessionError, setSessionError] = useState('');
   const [sessionRefreshing, setSessionRefreshing] = useState(false);
   const [sessionAttempt, setSessionAttempt] = useState(0);
-  const listsLoaded = useRef(sessionCache.lists !== null);
-  const listsRef = useRef<WishlistSummary[] | null>(sessionCache.lists);
+  const completedAttempt = useRef(0);
+  const lists = sessionRefreshing ? null : savedLists;
   const previousIdentity = useRef<string | null>(null);
   const identityLoaded = useRef(false);
   const hiddenAt = useRef(0);
+  const suspendedFocus = useRef<HTMLElement>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<Wishlist | null>(null);
   const [detailError, setDetailError] = useState('');
@@ -155,8 +165,7 @@ function App() {
   const [tools, setTools] = useState<IntelligenceSelection | null>(null);
   const [drafts] = useState<IntelligenceDrafts>(() => ({ impulse: new Map() }));
   const [status, setStatus] = useState<Message | ''>('');
-  const [accountStatus, setAccountStatusState] = useState<AccountStatus | null>(() => sessionCache.account);
-  const accountStatusRef = useRef<AccountStatus | null>(sessionCache.account);
+  const [accountStatus, setAccountStatusState] = useState<AccountStatus | null>(() => canReuseSession() ? sessionCache.account : null);
   const accountRoute = /^\/account\/?$/u.test(location.pathname);
   const [showAccount, setShowAccount] = useState(false);
   const [accountRecovery] = useState(hasAccountRecovery);
@@ -177,16 +186,16 @@ function App() {
     });
   }
 
-  function setAccountStatus(status: AccountStatus | null) {
+  const setAccountStatus = useCallback((status: AccountStatus | null) => {
     sessionCache.account = status;
     setAccountStatusState(status);
-  }
+  }, []);
 
   useEffect(() => {
     const visibility = () => {
       if (document.visibilityState === 'hidden') {
         hiddenAt.current = Date.now();
-      } else if (hiddenAt.current && Date.now() - hiddenAt.current >= 5 * 60_000) {
+      } else if (hiddenAt.current && Date.now() - hiddenAt.current >= sessionFreshness) {
         hiddenAt.current = 0;
         setSessionAttempt(value => value + 1);
       } else hiddenAt.current = 0;
@@ -196,40 +205,64 @@ function App() {
   }, []);
 
   useEffect(() => {
+    const expires = accountVerification()?.expires;
+    if (!accountStatus?.account || !expires) return;
+    let timer: number;
+    const schedule = () => {
+      const remaining = expires - Date.now();
+      if (remaining <= 0) setSessionAttempt(value => value + 1);
+      else timer = window.setTimeout(schedule, Math.min(remaining, 2_147_483_647));
+    };
+    schedule();
+    return () => window.clearTimeout(timer);
+  }, [accountStatus]);
+
+  useEffect(() => {
     const controller = new AbortController();
     setSessionError('');
-    const sessionFresh = accountStatusRef.current !== null && Date.now() - sessionCache.validatedAt < 5 * 60_000;
-    const useLoadedSession = sessionAttempt === 0 && sessionFresh;
-    if (listsLoaded.current && !accountEntry && !useLoadedSession) setSessionRefreshing(true);
-    if (accountEntry && !useLoadedSession) setAccountStatus(null);
+    const useLoadedSession = sessionAttempt === completedAttempt.current && canReuseSession();
+    if (!useLoadedSession) {
+      clearPrivateReads();
+      if (!accountEntry && sessionCache.lists !== null) {
+        const focused = document.activeElement;
+        if (focused instanceof HTMLElement && focused.closest('dialog[open]')) suspendedFocus.current = focused;
+        setSessionRefreshing(true);
+      }
+      setAccountStatus(null);
+    }
     const accountRequest = useLoadedSession
-      ? Promise.resolve(accountStatusRef.current!)
+      ? Promise.resolve(sessionCache.account!)
       : api<AccountStatus>('/account', { signal: controller.signal });
-    const loadLists = () => api<WishlistSummary[]>('/session', { method: 'POST', signal: controller.signal });
+    let loadedListsScope: string | null | undefined;
+    const loadLists = () => api<WishlistSummary[]>('/session', {
+      method: 'POST', signal: controller.signal,
+      onHeaders: headers => { loadedListsScope = headers.get('X-Nanti-Session-Scope'); },
+    });
     const wishlistRequest = accountEntry ? Promise.resolve(null)
-      : useLoadedSession && listsLoaded.current ? Promise.resolve(listsRef.current ?? []) : loadLists();
+      : useLoadedSession && sessionCache.lists !== null ? Promise.resolve(sessionCache.lists) : loadLists();
     Promise.all([wishlistRequest, accountRequest]).then(
       ([lists, current]) => {
         if (controller.signal.aborted) return;
+        const scope = accountVerification()?.scope ?? null;
         const identity = current.account
-          ? `account:${current.account.email?.trim().toLocaleLowerCase() || 'signed-in'}`
+          ? `account:${scope ?? (current.account.email?.trim().toLocaleLowerCase() || 'signed-in')}`
           : 'guest';
-        if ((identityLoaded.current && previousIdentity.current !== identity) ||
+        if ((loadedListsScope !== undefined && loadedListsScope !== scope) ||
+            (identityLoaded.current && previousIdentity.current !== identity) ||
             (sessionCache.identity !== null && sessionCache.identity !== identity)) {
+          document.documentElement.classList.add('session-suspended');
+          clearSessionReads();
           location.reload();
           return;
         }
         previousIdentity.current = identity;
         identityLoaded.current = true;
         sessionCache.identity = identity;
-        sessionCache.validatedAt = Date.now();
-        accountStatusRef.current = current;
+        completedAttempt.current = sessionAttempt;
         setSessionRefreshing(false);
         setSessionError('');
         setAccountStatus(current);
         if (lists !== null && !accountEntry) {
-          listsLoaded.current = true;
-          listsRef.current = lists;
           setLists(lists);
         }
         const address = new URL(location.href);
@@ -272,25 +305,31 @@ function App() {
       },
       (error: unknown) => {
         if (controller.signal.aborted) return;
-        listsLoaded.current = false;
-        listsRef.current = null;
+        clearSessionReads();
+        suspendedFocus.current = null;
         sessionCache.account = null;
         sessionCache.lists = null;
         sessionCache.identity = null;
-        sessionCache.validatedAt = 0;
         setSessionRefreshing(false);
         setDetailLoading(false);
         setLists(null);
         setDetail(null);
         setAccountStatus(null);
-        accountStatusRef.current = null;
         setSessionError(errorMessage(error));
       },
     );
     return () => controller.abort();
-  }, [sessionAttempt, accountRecovery, accountEntry, accountRoute]);
+  }, [sessionAttempt, accountRecovery, accountEntry, accountRoute, setAccountStatus]);
 
-  const selected = lists?.find((list) => list.id === selectedId) ?? lists?.[0];
+  useEffect(() => {
+    if (sessionRefreshing || !suspendedFocus.current) return;
+    const focused = suspendedFocus.current;
+    suspendedFocus.current = null;
+    if (focused.isConnected) focused.focus({ preventScroll: true });
+  }, [sessionRefreshing]);
+
+  const savedSelection = savedLists?.find((list) => list.id === selectedId) ?? savedLists?.[0];
+  const selected = sessionRefreshing ? undefined : savedSelection;
   const activeId = selected?.id;
 
   useEffect(() => {
@@ -307,19 +346,19 @@ function App() {
   }, [lists, selected, sharedLink]);
 
   useEffect(() => {
-    if (!activeId) return;
+    if (!activeId || accountEntry) return;
     const controller = new AbortController();
     api<PriceInbox>('/prices/alerts', { signal: controller.signal }).then(
       inbox => setUnreadAlerts(inbox.unread), () => undefined,
     );
     return () => controller.abort();
-  }, [activeId, revision]);
+  }, [activeId, revision, accountEntry]);
 
   useEffect(() => {
-    if (!activeId) return;
+    if (!activeId || accountEntry) return;
     const controller = new AbortController();
     setDetailLoading(true);
-    api<Wishlist>(`/wishlists/${activeId}`, { signal: controller.signal }).then(
+    api<Wishlist>(`/wishlists/${activeId}`, { signal: controller.signal, reuse: 'fresh' }).then(
       (wishlist) => {
         if (controller.signal.aborted) return;
         setDetail(wishlist);
@@ -328,7 +367,7 @@ function App() {
       (error: unknown) => { if (!controller.signal.aborted) setDetailError(errorMessage(error)); },
     ).finally(() => { if (!controller.signal.aborted) setDetailLoading(false); });
     return () => controller.abort();
-  }, [activeId, revision]);
+  }, [activeId, revision, accountEntry]);
 
   useEffect(() => {
     if (!status) return;
@@ -352,6 +391,7 @@ function App() {
     if (list) {
       await api(`/wishlists/${list.id}`, { method: 'PATCH', data: { name } });
       setLists((current) => current?.map((entry) => entry.id === list.id ? { ...entry, name: name.trim() } : entry) ?? []);
+      setDetail((current) => current?.id === list.id ? { ...current, name: name.trim() } : current);
       finish('Wishlist renamed.');
       return;
     }
@@ -387,7 +427,8 @@ function App() {
     finish(item ? 'Product removed.' : 'Wishlist deleted.');
   }
 
-  const list = detail?.id === activeId ? detail : null;
+  const openList = detail?.id === savedSelection?.id ? detail : null;
+  const list = sessionRefreshing ? null : openList;
   const account = accountStatus?.account;
 
   function renderHeader() {
@@ -406,7 +447,6 @@ function App() {
     sessionCache.account = null;
     sessionCache.lists = null;
     sessionCache.identity = null;
-    sessionCache.validatedAt = 0;
     announceAuthChange();
     location.replace('/?auth=signed-out');
   }
@@ -582,22 +622,24 @@ function App() {
       {notice && !showAccount && <p className="toast" role={notice === 'failed' ? 'alert' : 'status'}>
         {t(authNotices[notice])}
       </p>}
-      {editor?.kind === 'list' && <ListForm list={editor.list} close={() => setEditor(null)} save={saveList} />}
-      {editor?.kind === 'item' && <ItemForm item={editor.item} initialUrl={!editor.item ? sharedDraft ?? undefined : undefined} listId={editor.list.id} currency={editor.list.currency}
-        existingItems={detail?.id === editor.list.id ? detail.items : undefined}
-        close={() => { setSharedDraft(null); setEditor(null); }} save={saveItem} />}
-      {editor?.kind === 'delete' && <DeleteForm name={editor.item?.name ?? editor.list.name}
-        wishlist={!editor.item} close={() => setEditor(null)} remove={remove} />}
-      {editor?.kind === 'privacy' && <PrivacyForm signedIn={Boolean(accountStatus?.account)} close={() => setEditor(null)} cleared={() => {
-        drafts.impulse.clear(); finish('Assessment data cleared.');
-      }} />}
-      {tools && list && <Suspense fallback={<p role="status" className="sr-only">{t('Opening purchase tools…')}</p>}>
-        <PurchaseTools list={list} lists={lists ?? []} selection={tools} close={() => setTools(null)} drafts={drafts}
-          onPriceUpdate={() => setRevision(value => value + 1)} />
-      </Suspense>}
-      {alertsOpen && <Suspense fallback={<p role="status" className="sr-only">{t('Loading price alerts…')}</p>}>
-        <PriceAlerts close={() => setAlertsOpen(false)} onRead={() => setRevision(value => value + 1)} />
-      </Suspense>}
+      <div hidden={sessionRefreshing || Boolean(sessionError)}>
+        {editor?.kind === 'list' && <ListForm list={editor.list} close={() => setEditor(null)} save={saveList} />}
+        {editor?.kind === 'item' && <ItemForm item={editor.item} initialUrl={!editor.item ? sharedDraft ?? undefined : undefined} listId={editor.list.id} currency={editor.list.currency}
+          existingItems={detail?.id === editor.list.id ? detail.items : undefined}
+          close={() => { setSharedDraft(null); setEditor(null); }} save={saveItem} />}
+        {editor?.kind === 'delete' && <DeleteForm name={editor.item?.name ?? editor.list.name}
+          wishlist={!editor.item} close={() => setEditor(null)} remove={remove} />}
+        {editor?.kind === 'privacy' && <PrivacyForm signedIn={Boolean(accountStatus?.account)} close={() => setEditor(null)} cleared={() => {
+          drafts.impulse.clear(); finish('Assessment data cleared.');
+        }} />}
+        {tools && openList && <Suspense fallback={<p role="status" className="sr-only">{t('Opening purchase tools…')}</p>}>
+          <PurchaseTools list={openList} lists={savedLists ?? []} selection={tools} close={() => setTools(null)} drafts={drafts}
+            onPriceUpdate={() => setRevision(value => value + 1)} />
+        </Suspense>}
+        {alertsOpen && <Suspense fallback={<p role="status" className="sr-only">{t('Loading price alerts…')}</p>}>
+          <PriceAlerts close={() => setAlertsOpen(false)} onRead={() => setRevision(value => value + 1)} />
+        </Suspense>}
+      </div>
       {showAccount && <AccountDialog status={accountStatus} notice={notice}
         close={() => {
           if (sessionError) setSessionAttempt(value => value + 1);
@@ -650,8 +692,13 @@ function ApplicationRouter() {
       setRoute(normalizeLocation());
       if (/^\/admin\/?$/u.test(location.pathname)) document.documentElement.lang = 'id';
     }
+    function refreshSession() {
+      clearSessionReads();
+      document.documentElement.classList.add('session-suspended');
+      location.reload();
+    }
     function onAuthChange(event: StorageEvent) {
-      if (event.key === authChangeKey) location.reload();
+      if (event.key === authChangeKey) refreshSession();
     }
     function onClick(event: MouseEvent) {
       const destination = isInternalNavigationClick(event);
@@ -664,6 +711,7 @@ function ApplicationRouter() {
     document.addEventListener('pointerover', prefetchInternalNavigation);
     document.addEventListener('focusin', prefetchInternalNavigation);
     window.addEventListener('storage', onAuthChange);
+    window.addEventListener(sessionInvalidated, refreshSession);
     if (adminRoute) document.documentElement.lang = 'id';
     return () => {
       window.removeEventListener('popstate', syncLocation);
@@ -671,6 +719,7 @@ function ApplicationRouter() {
       document.removeEventListener('pointerover', prefetchInternalNavigation);
       document.removeEventListener('focusin', prefetchInternalNavigation);
       window.removeEventListener('storage', onAuthChange);
+      window.removeEventListener(sessionInvalidated, refreshSession);
     };
   }, [adminRoute]);
 
