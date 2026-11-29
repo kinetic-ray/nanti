@@ -20,12 +20,14 @@ import {
 } from '../shared/decision-engine/index.js';
 import { projectCredit } from '../shared/decision-engine/credit-projection.js';
 import { assessFinancialResilience } from '../shared/decision-engine/financial-resilience.js';
+import { assessOpportunityCost } from '../shared/decision-engine/opportunity-cost.js';
 
 type DecisionEngineOptions = {
   profile: FinancialProfileSource | null;
   purchase: PurchaseTerms | null;
   language?: 'id' | 'en';
   estimatedPrice?: boolean;
+  cashPriceMinor?: bigint | null;
   credit?: Omit<Parameters<typeof projectCredit>[0], 'profile'>;
   lowerRepaymentMinor?: bigint;
 };
@@ -35,6 +37,7 @@ export function useDecisionEngine({
   purchase,
   language = 'id',
   estimatedPrice,
+  cashPriceMinor,
   credit,
   lowerRepaymentMinor,
 }: DecisionEngineOptions) {
@@ -71,6 +74,9 @@ export function useDecisionEngine({
     );
   }, [behavioral, financialInput, purchase]);
 
+  const creditProjection = behavioral && credit
+    ? projectCredit({ ...credit, profile: financialInput })
+    : null;
   const assessment = useMemo(() => {
     if (!behavioral || !financial || !purchase) return null;
 
@@ -78,16 +84,19 @@ export function useDecisionEngine({
       expenses: adaptResilienceExpenses(profile?.expenses ?? null),
       estimatedPrice,
     });
-    return combineAssessments(behavioral, financial, resilience);
-  }, [behavioral, financial, financialInput, purchase, profile, estimatedPrice]);
+    const opportunityCost = assessOpportunityCost(profile?.additional?.goals ?? null, purchase, {
+      aggregateMonthlySavings: financialInput?.monthlySavings,
+      cashPriceMinor,
+      credit: creditProjection,
+      estimatedPrice,
+    });
+    return combineAssessments(behavioral, financial, resilience, opportunityCost);
+  }, [behavioral, financial, financialInput, purchase, profile, estimatedPrice, cashPriceMinor, creditProjection]);
 
   const explanation = useMemo(
     () => assessment ? buildExplanation(assessment, language) : null,
     [assessment, language],
   );
-  const creditProjection = behavioral && credit
-    ? projectCredit({ ...credit, profile: financialInput })
-    : null;
   const lowerCreditProjection = behavioral && credit && lowerRepaymentMinor !== undefined
     ? projectCredit({ ...credit, repaymentMinor: lowerRepaymentMinor, profile: financialInput })
     : null;

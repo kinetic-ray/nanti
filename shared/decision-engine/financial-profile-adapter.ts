@@ -1,5 +1,5 @@
 import type { FinancialInput } from './financial-assessment.js';
-import type { ExpenseClassification } from '../financial-profile.js';
+import type { AdditionalSection, ExpenseClassification } from '../financial-profile.js';
 
 type ProfileAmount = string | null;
 
@@ -37,6 +37,8 @@ export type FinancialProfileSource = {
     availableCash: ProfileAmount;
     emergencyFund: ProfileAmount;
   } | null;
+
+  additional?: Pick<AdditionalSection, 'goals'> | null;
 };
 
 export function parseRupiah(

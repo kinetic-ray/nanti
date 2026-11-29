@@ -321,7 +321,62 @@ export type DecisionExplanation = {
   action: string;
   financialNotice: string | null;
   resilienceNotice: string | null;
+  opportunityCostNotice: string | null;
 };
+
+function explainOpportunityCost(
+  finding: NonNullable<CombinedAssessment['opportunityCost']>['finding'],
+  language: 'id' | 'en',
+): string | null {
+  if (!finding) return null;
+  const copy = (id: string, en: string) => language === 'id' ? id : en;
+  const goal = finding.goalName ? `“${finding.goalName}”` : null;
+  if (finding.status === 'confirmed_tradeoff') {
+    if (goal && finding.delayMonths !== null) {
+      if (finding.delayMonths < 0.1) return copy(
+        `Dengan pola menabung sekarang, mencapai ${goal} bisa butuh waktu kurang dari sebulan lebih lama.`,
+        `At your current saving pace, reaching ${goal} could take less than a month longer.`,
+      );
+      const months = new Intl.NumberFormat(language === 'id' ? 'id-ID' : 'en-US', {
+        maximumFractionDigits: 1,
+      }).format(finding.delayMonths);
+      return copy(
+        `Dengan pola menabung sekarang, mencapai ${goal} bisa butuh sekitar ${months} bulan lebih lama.`,
+        `At your current saving pace, reaching ${goal} could take about ${months} ${months === '1' ? 'month' : 'months'} longer.`,
+      );
+    }
+
+    const destination = goal ?? copy('tujuan finansialmu', 'your financial goal');
+    if (finding.kind === 'contributions') return copy(
+      `Cicilan ini akan memakai sebagian uang yang kamu sisihkan tiap bulan untuk ${destination}.`,
+      `These installments would use some of the money you set aside each month for ${destination}.`,
+    );
+    if (finding.kind === 'both') return copy(
+      `Pembelian ini akan memakai sebagian tabungan dan alokasi bulananmu untuk ${destination}.`,
+      `This purchase would use some of the savings and monthly contributions for ${destination}.`,
+    );
+    return copy(
+      `Pembelian ini akan memakai sebagian tabungan untuk ${destination}.`,
+      `This purchase would use some of the savings set aside for ${destination}.`,
+    );
+  }
+
+  if (finding.kind === 'both') return copy(
+    `Kalau kamu memakai tabungan untuk uang muka dan mengurangi tabungan bulanan untuk cicilan, kamu mungkin butuh waktu lebih lama untuk mencapai ${goal ?? 'tujuan finansialmu'}.`,
+    `If you use savings for the down payment and redirect monthly savings to the installments, reaching ${goal ?? 'your financial goals'} could take longer.`,
+  );
+  if (finding.kind === 'contributions') return copy(
+    `Kalau cicilan ini dibayar dari uang yang ingin kamu tabung tiap bulan, kamu mungkin butuh waktu lebih lama untuk mencapai ${goal ?? 'tujuan finansialmu'}.`,
+    `If you use part of the money you plan to save each month for these installments, reaching ${goal ?? 'your financial goals'} could take longer.`,
+  );
+  return goal ? copy(
+    `Kalau kamu memakai tabungan untuk ${goal}, kamu mungkin butuh waktu lebih lama untuk mencapai tujuan itu.`,
+    `If you use savings set aside for ${goal}, reaching that goal could take longer.`,
+  ) : copy(
+    'Kalau kamu memakai tabungan yang sudah disisihkan, kamu mungkin butuh waktu lebih lama untuk mencapai tujuan finansialmu.',
+    'If you use savings set aside for a financial goal, reaching it could take longer.',
+  );
+}
 
 export function buildExplanation(
   assessment: CombinedAssessment,
@@ -423,5 +478,6 @@ export function buildExplanation(
         ? copy('Pembayaran ini belum bisa dinilai sepenuhnya dari data yang ada.', 'There isn’t enough information for a full budget check.')
         : null,
     resilienceNotice: resilienceLeads ? null : resilienceReason,
+    opportunityCostNotice: explainOpportunityCost(assessment.opportunityCost?.finding ?? null, language),
   };
 }

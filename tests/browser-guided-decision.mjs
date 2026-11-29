@@ -143,6 +143,25 @@ try {
   const impact = decision.locator('.decision-v2-financial-impact');
   assert.match(await impact.innerText(), /Estimated total payment\s+IDR\s+1,000,001\.00/);
   assert.match(await impact.innerText(), /1,999,999\.00/);
+  const laptopGoal = {
+    id: 'laptop', name: 'Laptop', targetAmount: '6000000', savedAmount: '2000000', targetDate: null,
+  };
+  const laptopTradeoff = decision.getByText('If you use savings set aside for “Laptop”, reaching that goal could take longer.', { exact: true });
+  const courseTradeoff = decision.getByText('If you use savings set aside for “Course”, reaching that goal could take longer.', { exact: true });
+  assert.equal(await laptopTradeoff.count(), 0);
+  financialProfile = { ...profile, additional: { payday: null, goals: [laptopGoal] } };
+  await button('Refresh data').click();
+  await laptopTradeoff.waitFor();
+  assert.equal(await laptopTradeoff.count(), 1);
+  assert.equal(await heading.innerText(), 'Worth buying');
+  financialProfile = { ...profile, additional: { payday: null, goals: [{ ...laptopGoal, name: 'Course' }] } };
+  await button('Refresh data').click();
+  await courseTradeoff.waitFor();
+  assert.equal(await laptopTradeoff.count(), 0);
+  financialProfile = { ...profile, additional: { payday: null, goals: [] } };
+  await button('Refresh data').click();
+  await courseTradeoff.waitFor({ state: 'hidden' });
+  await decision.getByRole('heading', { name: 'Financial Profile Complete' }).waitFor();
   financialProfile = {
     ...profile,
     income: { ...profile.income, items: [{ monthlyNet: '3000000' }] },
@@ -173,7 +192,11 @@ try {
   assert.match(await credit.innerText(), /Estimated monthly installment\s+From IDR\s+353,333\.51/);
   assert.match(await credit.innerText(), /This is an estimate\. Check the final amount/);
   assert.match(await impact.innerText(), /Estimated total payment\s+From IDR\s+1,060,000\.53/);
-  financialProfile = { ...profile, income: { ...profile.income, items: [{ monthlyNet: '2200000' }] } };
+  financialProfile = {
+    ...profile,
+    income: { ...profile.income, items: [{ monthlyNet: '2200000' }] },
+    additional: { payday: null, goals: [laptopGoal] },
+  };
   await page.evaluate(() => window.dispatchEvent(new StorageEvent('storage', {
     key: 'nanti:financial-profile-changed', newValue: 'fixture-save-in-another-tab',
   })));
@@ -181,9 +204,15 @@ try {
   const recommendation = decision.locator('.decision-v2-recommendation');
   assert.match(await recommendation.innerText(), /The estimated installment exceeds what you have left each month/);
   assert.match(await recommendation.innerText(), /Check the final installment in the provider’s app/);
+  const installmentTradeoff = decision.getByText(
+    'If you use part of the money you plan to save each month for these installments, reaching “Laptop” could take longer.',
+    { exact: true },
+  );
+  assert.equal(await installmentTradeoff.count(), 1);
   financialProfile = profile;
   await button('Refresh data').click();
   await decision.getByRole('heading', { name: 'Financial Profile Complete' }).waitFor();
+  assert.equal(await installmentTradeoff.count(), 0);
   await decision.getByText('Rates and sources', { exact: true }).click();
   assert.match(await decision.getByRole('link', { name: 'View source', exact: true }).getAttribute('href'), /gopay\.co\.id/);
   await provider.selectOption('shopee');
@@ -334,6 +363,7 @@ try {
   ]);
 
   await page.keyboard.press('Escape');
+  financialProfile = { ...profile, additional: { payday: null, goals: [laptopGoal] } };
   await page.getByRole('button', { name: 'Ganti ke Bahasa Indonesia' }).first().click();
   await page.getByRole('button', { name: `Bantu putuskan untuk ${item.name}` }).click();
   await page.getByRole('button', { name: 'Pertimbangkan beli' }).click();
@@ -350,6 +380,7 @@ try {
   await localized.getByLabel('Cara bayar').selectOption('cash');
   await localized.getByRole('heading', { name: 'Barang ini belum sesuai kebutuhanmu' }).waitFor();
   await localized.getByText('Kamu perlu barang pengganti, tapi barang ini belum sesuai dengan kebutuhanmu.').waitFor();
+  await localized.getByText('Kalau kamu memakai tabungan untuk “Laptop”, kamu mungkin butuh waktu lebih lama untuk mencapai tujuan itu.', { exact: true }).waitFor();
 
   assert.deepEqual(profileWrites, []);
   assert.deepEqual(errors, []);
