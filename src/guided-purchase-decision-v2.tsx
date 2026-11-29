@@ -237,6 +237,7 @@ export function GuidedPurchaseDecisionV2({
     purchase,
     language,
     estimatedPrice: fixedPrice === null,
+    cashPriceMinor,
     credit: isIDR && method === 'installment' ? {
       currency: list.currency,
       cashPriceMinor,
@@ -473,6 +474,7 @@ export function GuidedPurchaseDecisionV2({
             <h3 ref={heading} tabIndex={-1}>{explanation.title}</h3>
             {explanation.primaryReason && <p>{explanation.primaryReason}</p>}
             {explanation.resilienceNotice && <p>{explanation.resilienceNotice}</p>}
+            {explanation.opportunityCostNotice && <p>{explanation.opportunityCostNotice}</p>}
             <h4>{copy('Langkah berikutnya', 'What you can do next')}</h4>
             <p>{explanation.action}</p>
 

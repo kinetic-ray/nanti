@@ -7,6 +7,7 @@ import type {
   FinancialAssessment,
 } from './financial-assessment.js';
 import type { FinancialResilience } from './financial-resilience.js';
+import type { OpportunityCostAssessment } from './opportunity-cost.js';
 
 export type CombinedOutcome =
   | DecisionOutcome
@@ -20,6 +21,7 @@ export type CombinedAssessment = {
   behavioral: BehavioralAssessment;
   financial: FinancialAssessment;
   resilience?: FinancialResilience;
+  opportunityCost?: OpportunityCostAssessment;
   actionId: string;
 };
 
@@ -27,6 +29,7 @@ export function combineAssessments(
   behavioral: BehavioralAssessment,
   financial: FinancialAssessment,
   resilience?: FinancialResilience,
+  opportunityCost?: OpportunityCostAssessment,
 ): CombinedAssessment {
   const mode =
     financial.status === 'not_assessed'
@@ -42,6 +45,7 @@ export function combineAssessments(
     behavioral,
     financial,
     ...(resilience && { resilience }),
+    ...(opportunityCost && { opportunityCost }),
     actionId: behavioral.actionId,
   };
 
