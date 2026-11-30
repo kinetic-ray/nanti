@@ -203,7 +203,25 @@ try {
   assert.equal(items.guest.filter(item => item.id === footwear.id).length, 1);
   await page.reload();
   await page.getByRole('button', { name: 'Purchase tools for ' + footwear.name, exact: true }).click();
-  await dialog.getByText('Top priority', { exact: true }).waitFor();
+  await dialog.getByRole('img', { name: 'Top priority', exact: true }).waitFor();
+  assert.equal(await dialog.getByText('Top priority', { exact: true }).count(), 0);
+  const preferenceSummary = dialog.locator('.product-preference-summary');
+  for (const width of [320, 360, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    const geometry = await preferenceSummary.evaluate(list => ({
+      columns: getComputedStyle(list).gridTemplateColumns.trim().split(/\s+/).length,
+      overflow: list.scrollWidth > list.clientWidth || [...list.children].some(item => item.scrollWidth > item.clientWidth + 1),
+      badgeAligned: [...list.querySelectorAll('.product-preference-primary')].every(badge => {
+        const label = badge.parentElement.querySelector('.product-preference-label').getBoundingClientRect();
+        const badgeBox = badge.getBoundingClientRect();
+        return label.right <= badgeBox.left && badgeBox.right <= badge.parentElement.getBoundingClientRect().right;
+      }),
+    }));
+    assert.equal(geometry.columns, 2, `Expected two preference columns at ${width}px`);
+    assert.equal(geometry.overflow, false, `Preference summary overflowed at ${width}px`);
+    assert.equal(geometry.badgeAligned, true, `Priority badge overlapped its label at ${width}px`);
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
   await button('Edit preferences').click();
   await button('Continue').click();
   assert.equal(await choice('Comfort', 'radio').isChecked(), true);
@@ -271,7 +289,7 @@ try {
   assert.equal(await product('Imported headphones').count(), 0);
   assert.equal(await dialog.count(), 0);
   assert.deepEqual(pageErrors, []);
-  console.log('Product preference browser flow passed at 390px and 1280px');
+  console.log('Product preference browser flow passed at 320px, 360px, 390px, and 1280px');
 } finally {
   await browser?.close();
   server.close();
