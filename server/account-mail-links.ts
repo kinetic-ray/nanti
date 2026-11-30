@@ -1,4 +1,7 @@
-const productionOrigin = 'https://nanti-liart.vercel.app';
+const productionOrigins = new Set([
+  'https://nanti-liart.vercel.app',
+  'https://nantidulu.my.id',
+]);
 const loopbackHosts = new Set(['127.0.0.1', 'localhost', '[::1]']);
 
 export type AccountMailKind = 'verify' | 'reset' | 'changeEmail';
@@ -7,7 +10,7 @@ export function resolveAccountMailOrigin(env: NodeJS.ProcessEnv = process.env) {
   const configured = env.AUTH_PUBLIC_ORIGIN?.trim();
   if (env.NODE_ENV === 'production') {
     const origin = configured && URL.parse(configured);
-    if (!origin || origin.origin !== productionOrigin || origin.href !== `${productionOrigin}/` ||
+    if (!origin || !productionOrigins.has(origin.origin) || origin.href !== `${origin.origin}/` ||
       origin.username || origin.password) {
       throw new Error('Account email requires AUTH_PUBLIC_ORIGIN to match the canonical production origin.');
     }
