@@ -19,6 +19,7 @@ it('requires a bare HTTPS origin and a complete mail configuration', () => {
 
 it('uses only the canonical production origin and has no production fallback', () => {
   expect(resolveAccountMailOrigin(env).origin).toBe('https://nanti-liart.vercel.app');
+  expect(resolveAccountMailOrigin({ NODE_ENV: 'production', AUTH_PUBLIC_ORIGIN: 'https://nantidulu.my.id' }).origin).toBe('https://nantidulu.my.id');
   expect(() => resolveAccountMailOrigin({ NODE_ENV: 'production' })).toThrow(/canonical production origin/u);
   expect(() => resolveAccountMailOrigin({ NODE_ENV: 'production', AUTH_PUBLIC_ORIGIN: 'https://nanti.vercel.app' }))
     .toThrow(/canonical production origin/u);
