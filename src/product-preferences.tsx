@@ -34,8 +34,8 @@ export function ProductPreferenceSummary({ preferences, category }: { preference
   if (!preferences?.selected.length) return <p className="hint">{t('No product preferences saved yet.')}</p>;
   return <ul className="product-preference-summary" role="list">
     {preferences.selected.map(id => <li key={id}>
-      {t(preferenceLabel(id, category))}
-      {id === preferences.primary && <span>{t('Top priority')}</span>}
+      <span className="product-preference-label">{t(preferenceLabel(id, category))}</span>
+      {id === preferences.primary && <span className="product-preference-primary" role="img" aria-label={t('Top priority')}><Icon name="bookmark" /></span>}
     </li>)}
   </ul>;
 }
