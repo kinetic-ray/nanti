@@ -32,7 +32,7 @@ function preferenceLabel(id: ProductPreferenceId, category?: ProductPreferenceCa
 export function ProductPreferenceSummary({ preferences, category }: { preferences?: ProductPreferences; category?: ProductPreferenceCategory }) {
   const { t } = useLocale();
   if (!preferences?.selected.length) return <p className="hint">{t('No product preferences saved yet.')}</p>;
-  return <ul className="product-preference-summary">
+  return <ul className="product-preference-summary" role="list">
     {preferences.selected.map(id => <li key={id}>
       {t(preferenceLabel(id, category))}
       {id === preferences.primary && <span>{t('Top priority')}</span>}

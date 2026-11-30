@@ -231,8 +231,22 @@
   .decision-v2-credit-form > :is(p, .credit-form-actions) { grid-column: 1 / -1; }
 }
 .decision-v2 .decision-reasons { padding-inline-start: 1.25rem; }
-.decision-v2-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
-.decision-v2-actions a { display: inline-flex; align-items: center; min-height: 44px; }
+.decision-v2-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: .5rem;
+}
+.decision-v2-actions > button {
+  min-width: 0;
+  min-height: 44px;
+  overflow-wrap: anywhere;
+}
+.consumer .decision-v2-actions > button:not(.decision-v2-primary, .decision-v2-text-action) {
+  border-color: var(--field);
+}
+@media (min-width: 601px) {
+  .decision-v2-actions { display: flex; }
+}
 .decision-v2-details { border-bottom: 1px solid var(--line); }
 
 .decision-v2-details > summary {
@@ -320,6 +334,7 @@
 }
 .credit-form-actions details > summary:hover,
 .consumer .decision-v2 button.decision-v2-text-action:hover { text-decoration: underline; }
+.consumer .decision-v2-actions > button.decision-v2-text-action { padding-inline: .75rem; }
 .credit-offer-options > label { margin-top: .5rem; }
 .credit-option-check { display: flex; align-items: center; gap: .5rem; min-height: 44px; }
 .credit-validation { color: var(--danger); }
