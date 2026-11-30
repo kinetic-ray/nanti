@@ -749,7 +749,7 @@ export function GuidedPurchaseDecisionV2({
             <button type="button" onClick={backToQuestion}>
               {copy('Kembali ke pertanyaan', 'Back to questions')}
             </button>
-            <button type="button" onClick={restart}>
+            <button type="button" className="decision-v2-text-action" onClick={restart}>
               {copy('Ulangi pertimbangan', 'Start over')}
             </button>
           </div>

@@ -331,6 +331,7 @@
 .aw-replacement-status[data-live=false] { color: #4f4f55; background: #f0f0f2; }
 .aw-submission-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem 1rem; padding: .875rem 1rem; border-top: 1px solid var(--aw-divider); }
 .aw-submission-copy { display: grid; min-width: min(100%, 14rem); gap: .25rem; overflow-wrap: anywhere; }
+.aw-dialog .aw-catalog-summary > .aw-submission-copy { min-width: 0; }
 .aw-submission-copy > span:not(.aw-badge) { color: var(--aw-muted); font-size: .875rem; }
 .aw-submissions .aw-actions { justify-content: flex-end; }
 .aw-submissions .aw-button { min-height: 2.75rem; }
