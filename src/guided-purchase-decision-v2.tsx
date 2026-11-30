@@ -18,6 +18,7 @@ import {
   type PurchaseTerms,
 } from '../shared/decision-engine/index.js';
 import { decisionQuestionCopy, purchaseReasons, reasonDetails } from './decision-question-copy.js';
+import { PersonalizedAlternatives } from './personalized-alternatives.js';
 import { useDecisionEngine } from './use-decision-engine.js';
 import { useLocale } from './locale.js';
 import { api, financialProfileFreshness, financialProfilePath, onFinancialProfileChange,
@@ -545,6 +546,11 @@ export function GuidedPurchaseDecisionV2({
               ) : null;
             })()}
           </section>
+
+          {!loading && next.status === 'complete' && <PersonalizedAlternatives
+            key={JSON.stringify([list.id,item.id,item.priceMinor,item.quantity,item.url,item.productPreferences,language,
+              refresh,method,estimate,financing,engine.session])}
+            listId={list.id} itemId={item.id} session={engine.session} method={method} />}
 
           {loading ? (
             <p role="status" className="hint">

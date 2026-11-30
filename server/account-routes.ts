@@ -95,7 +95,8 @@ export function accountRoutes(accounts: Accounts, providers: OAuthProviders, sec
   async function resolveOwner(req: Request, res: Response, bootstrap: boolean) {
     const current = await session(req);
     if (current) {
-      if (bootstrap || (req.method === 'GET' && /^\/wishlists\/[^/]+\/?$/u.test(req.path))) {
+      const ranking = req.method === 'POST' && req.path === '/recommendations/alternatives/v2';
+      if (bootstrap || ranking || (req.method === 'GET' && /^\/wishlists\/[^/]+\/?$/u.test(req.path))) {
         res.set('X-Nanti-Session-Scope', tokenHash(current.tokenHash));
       }
       return { id: current.userId, guest: false };

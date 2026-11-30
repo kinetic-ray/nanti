@@ -140,6 +140,58 @@ try {
   await payment.selectOption('cash');
   assert.equal(await heading.innerText(), 'Worth buying');
   assert.match(await decision.locator('.decision-v2-recommendation').innerText(), /replacing it makes sense/);
+  // Exercise the independent recommendation panel in a completed assessment.
+  const recommendationPath = '**/api/recommendations/alternatives/v2';
+  let recommendationRequests = 0;
+  const cards = [{ id: '2', title: 'Synthetic comparison product ' + 'X'.repeat(95), priceMinor: 250000,
+    currency: 'IDR', reason: 'Meets your requirement for at least 16 GB of RAM.', note: 'Misses a preference (color).',
+    destination: '/api/recommendations/products/2/open', financialStatus: 'within_assessed_budget' }];
+  await page.route(recommendationPath, async route => {
+    recommendationRequests++;
+    assert.equal(route.request().postDataJSON().method,'cash');
+    return recommendationRequests === 1 ? route.fulfill({status:503,json:{}}) :
+      route.fulfill({json:{outcome:'ranked',alternatives:cards}});
+  });
+  await button('Compare alternatives').click();
+  await decision.getByText('Alternatives couldn’t be loaded.').waitFor();
+  assert.equal(await heading.innerText(), 'Worth buying');
+  await button('Try again').click();
+  await decision.getByText(cards[0].reason).waitFor();
+  await fit();
+  assert.equal(await decision.getByRole('link',{name:'View product'}).getAttribute('href'),cards[0].destination);
+  assert.equal(recommendationRequests,2);
+  // Discard an in-flight result when the payment context changes.
+  await payment.selectOption('unknown');
+  await payment.selectOption('cash');
+  let finishRequest;
+  let markStarted;
+  const started = new Promise(resolve => { markStarted = resolve; });
+  const release = new Promise(resolve => { finishRequest = resolve; });
+  await page.unroute(recommendationPath);
+  await page.route(recommendationPath, async route => {
+    markStarted();
+    await release;
+    await route.fulfill({json:{outcome:'ranked',alternatives:cards}}).catch(() => {});
+  });
+  await button('Compare alternatives').click();
+  await started;
+  await decision.getByText('Comparing alternatives…').waitFor();
+  await payment.selectOption('unknown');
+  finishRequest();
+  await button('Compare alternatives').waitFor();
+  assert.equal(await decision.getByText(cards[0].reason).count(),0);
+  await payment.selectOption('cash');
+  await page.unroute(recommendationPath);
+  await page.route(recommendationPath, route => route.fulfill({
+    headers:{'X-Nanti-Session-Scope':'different-account'},
+    json:{outcome:'ranked',alternatives:cards},
+  }));
+  const foreignResponse = page.waitForResponse(response => response.url().endsWith('/alternatives/v2'));
+  await button('Compare alternatives').click();
+  await foreignResponse;
+  await button('Compare alternatives').waitFor();
+  assert.equal(await decision.getByText(cards[0].reason).count(),0);
+  await page.unroute(recommendationPath);
   const impact = decision.locator('.decision-v2-financial-impact');
   assert.match(await impact.innerText(), /Estimated total payment\s+IDR\s+1,000,001\.00/);
   assert.match(await impact.innerText(), /1,999,999\.00/);
@@ -381,6 +433,13 @@ try {
   await localized.getByRole('heading', { name: 'Barang ini belum sesuai kebutuhanmu' }).waitFor();
   await localized.getByText('Kamu perlu barang pengganti, tapi barang ini belum sesuai dengan kebutuhanmu.').waitFor();
   await localized.getByText('Kalau kamu memakai tabungan untuk “Laptop”, kamu mungkin butuh waktu lebih lama untuk mencapai tujuan itu.', { exact: true }).waitFor();
+
+  await page.route('**/api/recommendations/alternatives/v2', route => route.fulfill({
+    json:{outcome:'insufficient_product_evidence',message:'Informasi produknya belum cukup untuk menyarankan pengganti.',alternatives:[]},
+  }));
+  await localized.getByRole('button',{name:'Bandingkan pilihan lain'}).click();
+  await localized.getByText('Informasi produknya belum cukup untuk menyarankan pengganti.').waitFor();
+  assert.equal(await localized.getByRole('link',{name:'Lihat produk'}).count(),0);
 
   assert.deepEqual(profileWrites, []);
   assert.deepEqual(errors, []);
