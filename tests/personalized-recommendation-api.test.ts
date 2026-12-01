@@ -99,6 +99,18 @@ describe('authenticated consumer V2', () => {
     expect(profiles.get.mock.calls).toEqual([[owner]]);
     expect(db.curatedRecommendation.findMany).toHaveBeenCalledTimes(1);
   });
+  it('accepts a replayable interview and rejects an answer that belongs to the old sequence', async () => {
+    const { post, find } = fixture();
+    let interview = setMotivation(createDecisionSession('interview', true), { primary: 'functional' });
+    for (const [questionId, optionId] of [
+      ['impact', 'disruption'], ['ownership', 'none'], ['alternatives', 'none'],
+      ['delay_consequence', 'serious'], ['product_fit', 'exact'],
+    ] as const) interview = submitAnswer(interview, questionId, optionId);
+    await post({ ...body, session: interview }).expect(200);
+    expect(find).toHaveBeenCalledTimes(1);
+    await post({ ...body, session: { ...interview, answers: session.answers } }).expect(400);
+    expect(find).toHaveBeenCalledTimes(1);
+  });
   it('withholds a cheaper catalog listing when specifications have no concrete criterion', async () => {
     const { post, db } = fixture();
     db.curatedRecommendation.findMany.mockResolvedValueOnce([

@@ -90,7 +90,8 @@ export function resolveBehavioralDecision(
 
   const adequateOwnership =
     answer('ownership') === 'adequate' ||
-    answer('ownership') === 'multiple';
+    answer('ownership') === 'multiple' ||
+    (session.routing === 'interview' && answer('condition') === 'good');
 
   const multipleItems =
     answer('ownership') === 'multiple';
@@ -135,7 +136,8 @@ export function resolveBehavioralDecision(
   let reason: string;
   let actionId: string;
 
-  if (freeAlternative && !isHobby) {
+  if (freeAlternative && !isHobby && (session.routing !== 'interview' ||
+    !unresolvedConflict)) {
     outcome = 'not_needed';
     reason = 'free_equivalent_available';
     actionId = 'use_existing_alternative';
@@ -238,6 +240,12 @@ export function resolveBehavioralDecision(
   }
 
   const reasonIds = [reason];
+
+  if (session.routing === 'interview' && productMismatch && answer('product_fit') !== 'excessive' &&
+    (outcome === 'unclear_need' || outcome === 'can_wait') && !unresolvedConflict) {
+    reasonIds.push('product_fit_limitation');
+    actionId = 'compare_more_suitable_products';
+  }
 
   if (outcome === 'worth_considering') {
     if (productMismatch) {

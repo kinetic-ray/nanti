@@ -1,12 +1,9 @@
 import './decision-v2.css';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import {
-  ArrowLeft, ArrowRightLeft, CalendarDays, Check, CircleHelp, Clock,
-  Gift, Heart, Layers, Shield, Tag, Wrench, Zap,
-  AlertTriangle, CheckCircle, XCircle, Package,
-  Wallet, Sparkles, Users, Target, Star,
-  TrendingUp, RefreshCw, MinusCircle, Frown,
-  Search, ShieldCheck, ShieldAlert, Hourglass,
+  ArrowLeft, ArrowRightLeft, Check, CircleHelp,
+  Gift, Heart, Layers, Shield, ShieldCheck, Tag, Zap,
+  Sparkles, TrendingUp,
   type LucideIcon,
 } from 'lucide-react';
 import type { Item, Wishlist } from '../shared/wishlist.js';
@@ -17,7 +14,9 @@ import {
   type FinancialProfileSource,
   type PurchaseTerms,
 } from '../shared/decision-engine/index.js';
-import { decisionQuestionCopy, purchaseReasons, reasonDetails } from './decision-question-copy.js';
+import {
+  decisionFitCue, decisionQuestionCopy, giftProductFitCopy, prioritizeDecisionFit, purchaseReasons, reasonDetails,
+} from './decision-question-copy.js';
 import { PersonalizedAlternatives } from './personalized-alternatives.js';
 import { useDecisionEngine } from './use-decision-engine.js';
 import { useLocale } from './locale.js';
@@ -39,106 +38,15 @@ const motivationIcons = {
   unclear: CircleHelp,
 } satisfies Record<MotivationId, LucideIcon>;
 
-function questionOption(id: string, label: string, Icon: LucideIcon, selected: boolean, select: () => void) {
+function questionOption(id: string, label: string, Icon: LucideIcon | undefined, selected: boolean, select: () => void) {
   return (
     <button key={id} type="button" className="decision-v2-option" aria-pressed={selected} onClick={select}>
-      <span className="decision-v2-icon"><Icon aria-hidden="true" /></span>
+      {Icon && <span className="decision-v2-icon"><Icon aria-hidden="true" /></span>}
       <span className="decision-v2-option-copy">{label}</span>
       <Check className="decision-v2-selected" aria-hidden="true" />
     </button>
   );
 }
-
-const answerIcons: Partial<Record<string, LucideIcon>> = {
-  none: MinusCircle,
-  insufficient: AlertTriangle,
-  adequate: CheckCircle,
-  multiple: Layers,
-  broken: Wrench,
-  problematic: AlertTriangle,
-  uncomfortable: Frown,
-  unsafe: ShieldAlert,
-  good: CheckCircle,
-  disruption: AlertTriangle,
-  functional: Zap,
-  comfort: Heart,
-  personal: Heart,
-  unknown: CircleHelp,
-  daily: CalendarDays,
-  weekly: CalendarDays,
-  monthly: CalendarDays,
-  rarely: Clock,
-  efficiency: TrendingUp,
-  experience: Sparkles,
-  appearance: Star,
-  similar: ArrowRightLeft,
-  today: Clock,
-  recent: CalendarDays,
-  months: CalendarDays,
-  long_term: Hourglass,
-  yes: CheckCircle,
-  no: XCircle,
-  wait: Clock,
-  independent: Target,
-  introduced: Users,
-  trend: TrendingUp,
-  fomo: Users,
-  later: Clock,
-  free_equivalent: Wallet,
-  cheaper: Wallet,
-  accepted: Wrench,
-  unwilling: ArrowRightLeft,
-  now: Zap,
-  soon: Clock,
-  future: CalendarDays,
-  flexible: CalendarDays,
-  serious: AlertTriangle,
-  discomfort: Frown,
-  minor: MinusCircle,
-  exact: Target,
-  essential: CheckCircle,
-  excessive: Layers,
-  partial: AlertTriangle,
-  mismatch: XCircle,
-  verified: ShieldCheck,
-  familiar: CheckCircle,
-  concern: AlertTriangle,
-  active: Zap,
-  collection: Layers,
-  returning: RefreshCw,
-  new: Sparkles,
-  distinct: Sparkles,
-  confidence: ShieldCheck,
-  emotional: Heart,
-  reward: Gift,
-  achievement: Star,
-  effort: TrendingUp,
-  enjoyment: Heart,
-  planned: CalendarDays,
-  wanted: Heart,
-  spontaneous: Zap,
-  recipient_need: Gift,
-  meaningful: Heart,
-  preference: Star,
-  safety: ShieldCheck,
-  both: Shield,
-  experienced: ShieldAlert,
-  potential: AlertTriangle,
-  preventive: ShieldCheck,
-  promotion: Tag,
-  social: Users,
-  scarcity: Package,
-  benefit: Zap,
-};
-
-const scoreLabels = {
-  need: ['Kebutuhan', 'Need'],
-  personal_value: ['Nilai pribadi', 'Personal value'],
-  urgency: ['Urgensi', 'Urgency'],
-  impulse: ['Risiko impulsif', 'Impulse risk'],
-  product_fit: ['Kesesuaian produk', 'Product fit'],
-  evidence: ['Kelengkapan informasi', 'Completeness of information'],
-} as const;
 
 export function GuidedPurchaseDecisionV2({
   list,
@@ -162,6 +70,7 @@ export function GuidedPurchaseDecisionV2({
   const [profile, setProfile] =
     useState<FinancialProfileSource | null>(null);
 
+  const [explorePayment, setExplorePayment] = useState(false);
   const [loadingProfile, setLoading] = useState(true);
   const [profileError, setProfileError] = useState(false);
   const [reason, setReason] = useState<(typeof purchaseReasons)[number]>();
@@ -174,6 +83,8 @@ export function GuidedPurchaseDecisionV2({
   const [refresh, setRefresh] = useState(0);
   const [profileRead, setProfileRead] = useState({ refresh: -1, validUntil: 0 });
   const heading = useRef<HTMLHeadingElement>(null);
+  const paymentHeading = useRef<HTMLHeadingElement>(null);
+  const questionCueId = useId();
   const openedProfileEditor = useRef(false);
 
   const isIDR = list.currency === 'IDR';
@@ -235,6 +146,7 @@ export function GuidedPurchaseDecisionV2({
 
   const engine = useDecisionEngine({
     profile: isIDR && !loading ? profile : null,
+    interviewFitFirst: prioritizeDecisionFit(item),
     purchase,
     language,
     estimatedPrice: fixedPrice === null,
@@ -253,6 +165,8 @@ export function GuidedPurchaseDecisionV2({
   });
 
   const { next, assessment, explanation, creditProjection, lowerCreditProjection } = engine;
+  const paymentOptional = engine.behavioral?.outcome !== 'worth_considering';
+  const showPayment = isIDR && next.status === 'complete' && (!paymentOptional || explorePayment);
   const invalidFinancing = creditProjection?.missingPurchase.includes('validInstallmentTerms') ?? false;
   const financingMessage = adjustedPrice === 0n && financing.discountConfirmed && discount > 0n
     ? copy('Potongan harus lebih kecil dari harga barang.', 'The discount must be lower than the item price.')
@@ -306,7 +220,7 @@ export function GuidedPurchaseDecisionV2({
     missingLabels[field]?.[language === 'id' ? 0 : 1] ?? field;
 
   useEffect(() => {
-    if (!isIDR) return;
+    if (!showPayment) return;
     const controller = new AbortController();
 
     setLoading(true);
@@ -336,27 +250,40 @@ export function GuidedPurchaseDecisionV2({
       });
 
     return () => controller.abort();
-  }, [refresh, isIDR]);
+  }, [refresh, showPayment]);
 
   useEffect(() => {
-    if (next.status === 'complete' && profileExpired) setRefresh(value => value + 1);
-  }, [next.status, profileExpired]);
+    if (explorePayment) paymentHeading.current?.focus();
+  }, [explorePayment]);
+
+  useEffect(() => {
+    if (showPayment && profileExpired) setRefresh(value => value + 1);
+  }, [showPayment, profileExpired]);
 
   const detail = reason && (reason.id === 'upgrade' || reason.id === 'interest')
     ? reasonDetails[reason.id]
     : undefined;
   const question = next.status === 'question' ? next.question : null;
-  const localizedQuestion = question && decisionQuestionCopy[question.id];
+  const isGiftFit = question?.id === 'product_fit' && engine.session.motivation?.primary === 'gift';
+  const localizedQuestion = isGiftFit ? giftProductFitCopy : question && decisionQuestionCopy[question.id];
+  const checkSafeAlternative = question?.id === 'alternatives' && engine.session.answers.some(({ questionId, optionId }) =>
+    (questionId === 'safety_detail' && (optionId === 'experienced' || optionId === 'potential')) ||
+    (questionId === 'clarify_safety' && optionId === 'yes'));
+  const questionCue = question?.id === 'product_fit' && !isGiftFit ? decisionFitCue(item) : checkSafeAlternative
+    ? ['Pilih alternatif hanya kalau bisa dipakai dengan aman.', 'Count an alternative only if you can use it safely.'] as const
+    : undefined;
   const step = next.status === 'motivation_required'
     ? (detail ? 2 : 1)
     : engine.answeredCount + 1 + Number(Boolean(detail));
 
   useEffect(() => {
-    heading.current?.focus();
-  }, [step, next.status]);
+    const target = heading.current;
+    target?.closest('.dialog-content')?.scrollTo({ top: 0, behavior: 'instant' });
+    target?.focus({ preventScroll: true });
+  }, [step, next.status, question?.id]);
 
   useEffect(() => {
-    if (!isIDR) return;
+    if (!showPayment) return;
     const unsubscribe = onFinancialProfileChange(() => {
       openedProfileEditor.current = false;
       setRefresh(value => value + 1);
@@ -376,11 +303,12 @@ export function GuidedPurchaseDecisionV2({
       window.removeEventListener('focus', refreshAfterEdit);
       document.removeEventListener('visibilitychange', refreshAfterEdit);
     };
-  }, [isIDR, next.status, profileRead, refresh]);
+  }, [showPayment, next.status, profileRead, refresh]);
 
   function restart() {
     engine.restart();
     setReason(undefined);
+    setExplorePayment(false);
     setPreviousAnswer(undefined);
     setMethod('unknown');
     setEstimate('');
@@ -388,6 +316,10 @@ export function GuidedPurchaseDecisionV2({
   }
 
   function backToQuestion() {
+    if (next.status === 'complete') {
+      setExplorePayment(false);
+      setMethod('unknown');
+    }
     const lastAnswer = engine.session.answers.at(-1);
     if (lastAnswer) {
       setPreviousAnswer(lastAnswer);
@@ -413,7 +345,7 @@ export function GuidedPurchaseDecisionV2({
       <div className="decision-v2-product">
         <ProductMedia item={item} listId={list.id} />
         <div className="decision-v2-product-copy">
-          <strong>{item.name}</strong>
+          <strong title={item.name}>{item.name}</strong>
           <span>
             {totalMinor === null
               ? copy('Harga belum tersedia', 'Price unavailable')
@@ -423,21 +355,21 @@ export function GuidedPurchaseDecisionV2({
       </div>
 
       {next.status !== 'complete' && (
-        <section className="decision-v2-section">
+        <section className="decision-v2-section decision-v2-interview">
           <p className="decision-v2-step">{copy('Pertanyaan', 'Question')} {step}</p>
-          <h3 ref={heading} tabIndex={-1}>
+          <h3 ref={heading} tabIndex={-1} aria-describedby={questionCue ? questionCueId : undefined}>
             {question
               ? (localizedQuestion ? copy(...localizedQuestion.prompt) : question.prompt)
               : detail
                 ? copy(detail.prompt[0], detail.prompt[1])
-                : copy('Kenapa kamu mau beli barang ini?', 'Why do you want to buy this?')}
+                : copy('Apa yang bikin kamu kepikiran beli barang ini?', 'What got you thinking about buying this?')}
           </h3>
-          <div className="decision-v2-options decision-v2-motivations">
+          {questionCue && <p id={questionCueId} className="hint">{copy(...questionCue)}</p>}
+          <div className={question ? 'decision-v2-options decision-v2-answers' : 'decision-v2-options decision-v2-motivations'}>
             {question
               ? question.options.map(option => {
                   const label = localizedQuestion?.options[option.id];
-                  const AnswerIcon = answerIcons[option.id] ?? CircleHelp;
-                  return questionOption(option.id, label ? copy(...label) : option.label, AnswerIcon,
+                  return questionOption(option.id, label ? copy(...label) : option.label, undefined,
                     previousAnswer?.questionId === question.id && previousAnswer.optionId === option.id,
                     () => {
                       setPreviousAnswer(undefined);
@@ -547,12 +479,13 @@ export function GuidedPurchaseDecisionV2({
             })()}
           </section>
 
-          {!loading && next.status === 'complete' && <PersonalizedAlternatives
+          {engine.behavioral?.outcome !== 'not_needed' && (!showPayment || !loading) &&
+            next.status === 'complete' && <PersonalizedAlternatives
             key={JSON.stringify([list.id,item.id,item.priceMinor,item.quantity,item.url,item.productPreferences,language,
               refresh,method,estimate,financing,engine.session])}
             listId={list.id} itemId={item.id} session={engine.session} method={method} />}
 
-          {loading ? (
+          {showPayment && (loading ? (
             <p role="status" className="hint">
               {copy('Memuat data keuanganmu…', 'Loading your budget details…')}
             </p>
@@ -568,11 +501,17 @@ export function GuidedPurchaseDecisionV2({
                 {copy('Coba lagi', 'Try again')}
               </button>
             </div>
-          ) : null}
+          ) : null)}
 
-          {isIDR && (
+          {isIDR && paymentOptional && !showPayment && (
+            <button className="decision-v2-text-action" type="button" onClick={() => setExplorePayment(true)}>
+              {copy('Cek anggaran kalau masih mempertimbangkan', 'Check your budget if you’re still considering it')}
+            </button>
+          )}
+
+          {showPayment && (
             <section className="decision-v2-group decision-v2-payment">
-              <h4>{copy('Cek cara bayar', 'Check your payment plan')}</h4>
+              <h4 ref={paymentHeading} tabIndex={-1}>{copy('Cek cara bayar', 'Check your payment plan')}</h4>
               <p className="hint">{copy(
                 'Setelah melihat alasan belinya, sekarang cek apakah cara bayarnya sesuai anggaranmu.',
                 'Now that you’ve looked at why you want it, check whether the payment fits your budget.',
@@ -715,7 +654,7 @@ export function GuidedPurchaseDecisionV2({
             <summary>{copy('Lihat rincian', 'Assessment details')}</summary>
 
             {explanation.financialNotice && <p className="hint">{explanation.financialNotice}</p>}
-            {!loading && !profileError && isIDR && missingProfile.length > 0 && <p className="hint">
+            {showPayment && !loading && !profileError && missingProfile.length > 0 && <p className="hint">
               {copy('Data profil yang belum tersedia', 'Missing profile information')}{' '}
               <span>{missingProfile.map(missingLabel).join(', ')}</span>
             </p>}
@@ -728,24 +667,6 @@ export function GuidedPurchaseDecisionV2({
               {copy('Cek anggaran memakai angka cicilan tertinggi dalam perkiraan ini.', 'The budget check uses the highest installment in this estimate.')}
             </p>}
 
-            {Object.entries(assessment.behavioral.scores)
-              .map(([key, score]) => (
-                <div className="decision-v2-score" key={key}>
-                  <span>
-                    {scoreLabels[key as keyof typeof scoreLabels][language === 'id' ? 0 : 1]}
-                  </span>
-                  <strong>
-                    {score === null
-                      ? copy('Belum dinilai', 'Not assessed')
-                      : `${score.toLocaleString(language === 'id' ? 'id-ID' : 'en-US', {
-                        minimumFractionDigits: 1, maximumFractionDigits: 1,
-                      })} / 5`}
-                  </strong>
-                  {score !== null && (
-                    <progress aria-hidden="true" value={score} max={5} />
-                  )}
-                </div>
-              ))}
           </details>
 
           <div className="decision-v2-actions">

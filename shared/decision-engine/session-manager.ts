@@ -12,10 +12,14 @@ import {
   getNextQuestion,
 } from './branching-engine.js';
 
-export function createDecisionSession(routing?: DecisionSession['routing']): DecisionSession {
+export function createDecisionSession(
+  routing?: DecisionSession['routing'],
+  interviewFitFirst?: boolean,
+): DecisionSession {
   return {
     version: decisionEngineVersion,
     ...(routing && { routing }),
+    ...(routing === 'interview' && interviewFitFirst && { interviewFitFirst: true }),
     motivation: null,
     answers: [],
   };
@@ -111,13 +115,16 @@ export function validateDecisionSession(
 ): boolean {
   try {
     if (session.version !== decisionEngineVersion) return false;
+    if (session.interviewFitFirst !== undefined && session.routing !== 'interview') return false;
+
+    if (session.routing === 'interview' && session.motivation?.secondary) return false;
 
     if (!session.motivation) {
       return session.answers.length === 0;
     }
 
     let replay = setMotivation(
-      createDecisionSession(session.routing),
+      createDecisionSession(session.routing, session.interviewFitFirst),
       session.motivation,
     );
 

@@ -1,12 +1,15 @@
+import type { Item } from '../shared/wishlist.js';
+import type { ConcreteProductPreference, ProductPreferenceCategory } from '../shared/product-preferences.js';
 import type { MotivationId } from '../shared/decision-engine/types.js';
 
 type Localized = readonly [id: string, en: string];
 
 export const purchaseReasons = [
   { id: 'replacement', label: ['Barang yang sekarang perlu diganti', 'I need to replace what I have'], motivation: 'replacement' },
-  { id: 'need', label: ['Ada kebutuhan yang belum terpenuhi', 'I need it for something'], motivation: 'functional' },
-  { id: 'upgrade', label: ['Mau upgrade atau punya yang lebih baik', 'I want an upgrade'], motivation: null },
-  { id: 'interest', label: ['Lagi tertarik atau mau kasih hadiah', 'I like it or want to give it as a gift'], motivation: null },
+  { id: 'need', label: ['Aku butuh untuk suatu aktivitas', 'I need it for something'], motivation: 'functional' },
+  { id: 'upgrade', label: ['Aku ingin yang lebih baik', 'I want an upgrade'], motivation: null },
+  { id: 'interest', label: ['Aku tertarik atau cari hadiah', 'I like it or want to give it as a gift'], motivation: null },
+  { id: 'unclear', label: ['Belum yakin alasannya', 'I’m not sure why yet'], motivation: 'unclear' },
 ] as const;
 
 export const reasonDetails = {
@@ -26,7 +29,6 @@ export const reasonDetails = {
       ['hobby_collection', ['Untuk hobi atau koleksi', 'It’s for a hobby or collection']],
       ['gift', ['Untuk hadiah', 'It’s a gift']],
       ['external_influence', ['Promo, tren, atau rekomendasi', 'A deal, trend, or recommendation']],
-      ['unclear', ['Belum tahu', 'I’m not sure yet']],
     ],
   },
 } as const satisfies Record<string, { prompt: Localized; options: readonly (readonly [MotivationId, Localized])[] }>;
@@ -38,17 +40,17 @@ type QuestionCopy = {
 
 export const decisionQuestionCopy: Partial<Record<string, QuestionCopy>> = {
   condition: {
-    prompt: ['Bagaimana kondisi barang yang sekarang?', 'How is your current item holding up?'],
+    prompt: ['Gimana kondisi barang yang sekarang?', 'How is your current item holding up?'],
     options: {
-      broken: ['Sudah rusak', 'It’s broken'],
-      problematic: ['Sering bermasalah', 'It often gives me trouble'],
+      broken: ['Sudah tidak bisa dipakai', 'It’s broken'],
+      problematic: ['Fungsinya sering terganggu', 'It often doesn’t work as expected'],
       uncomfortable: ['Kurang nyaman', 'It’s uncomfortable'],
-      unsafe: ['Sudah tidak aman', 'It’s unsafe'],
-      good: ['Masih bisa dipakai dengan baik', 'It still works well'],
+      unsafe: ['Aku khawatir barangnya tidak aman', 'I’m worried it may be unsafe'],
+      good: ['Masih cukup buat kebutuhanku', 'It still does what I need'],
     },
   },
   impact: {
-    prompt: ['Barang ini bisa membantu kamu dalam hal apa?', 'What would this item do for you?'],
+    prompt: ['Apa yang ingin kamu dapat dari barang ini?', 'What would this item do for you?'],
     options: {
       disruption: ['Mengatasi masalah yang mengganggu aktivitas', 'Solve a problem that gets in my way'],
       functional: ['Mempermudah aktivitas', 'Make an activity easier'],
@@ -58,12 +60,12 @@ export const decisionQuestionCopy: Partial<Record<string, QuestionCopy>> = {
     },
   },
   ownership: {
-    prompt: ['Sudah ada yang bisa memenuhi kebutuhan ini?', 'Do you already have something for this?'],
+    prompt: ['Barang yang kamu punya sekarang sudah cukup?', 'Do you already have something for this?'],
     options: {
       none: ['Belum ada', 'No'],
       insufficient: ['Ada, tapi kurang memadai', 'Yes, but it falls short'],
       adequate: ['Ada dan masih cukup', 'Yes, and it does the job'],
-      multiple: ['Ada beberapa pilihan', 'I have several options'],
+      multiple: ['Ada beberapa barang yang sudah cukup', 'Several things I own would work'],
     },
   },
   delay_consequence: {
@@ -79,11 +81,11 @@ export const decisionQuestionCopy: Partial<Record<string, QuestionCopy>> = {
   product_fit: {
     prompt: ['Barang ini sesuai dengan yang kamu cari?', 'Does this item fit what you’re looking for?'],
     options: {
-      exact: ['Ya, sesuai', 'Yes, it fits'],
+      exact: ['Sesuai, tanpa fitur ekstra yang tidak perlu', 'Meets my needs without unnecessary extras'],
       essential: ['Fungsi utamanya sesuai', 'It covers the essentials'],
-      excessive: ['Sesuai, tapi fiturnya berlebihan', 'It fits, with more features than I need'],
-      partial: ['Hanya sebagian yang sesuai', 'It only partly fits'],
-      mismatch: ['Kurang sesuai', 'It doesn’t fit well'],
+      excessive: ['Sesuai, tapi ada fitur ekstra yang tidak kubutuhkan', 'It fits, with more features than I need'],
+      partial: ['Ada kekurangan kecil, tapi syarat pentingnya terpenuhi', 'It misses some nice-to-haves, but covers the essentials'],
+      mismatch: ['Ada syarat penting yang tidak terpenuhi', 'It misses an essential requirement'],
       unknown: ['Belum yakin', 'I’m not sure'],
     },
   },
@@ -110,7 +112,7 @@ export const decisionQuestionCopy: Partial<Record<string, QuestionCopy>> = {
   additional_benefit: {
     prompt: ['Apa bedanya dengan barang yang kamu punya?', 'What does this item offer over what you have?'],
     options: {
-      functional: ['Fungsinya lebih membantu', 'More useful features'],
+      functional: ['Bisa melakukan hal baru', 'It lets me do something new'],
       efficiency: ['Menghemat waktu atau tenaga', 'It saves time or effort'],
       comfort: ['Lebih nyaman', 'More comfort'],
       experience: ['Pengalaman baru', 'A different experience'],
@@ -146,30 +148,30 @@ export const decisionQuestionCopy: Partial<Record<string, QuestionCopy>> = {
     },
   },
   safety_detail: {
-    prompt: ['Apa yang membuat keamanan jadi penting?', 'What makes safety a concern?'],
+    prompt: ['Apa risikonya kalau kamu tetap pakai barang yang sekarang?', 'What is the risk of using what you have now?'],
     options: {
-      experienced: ['Aku pernah mengalami masalah keamanan', 'I’ve already had a safety issue'],
-      potential: ['Ada risiko nyata', 'There’s a real risk'],
+      experienced: ['Sudah pernah ada masalah saat dipakai', 'I’ve already had a safety issue'],
+      potential: ['Belum pernah bermasalah, tapi ada risiko yang jelas', 'No incident yet, but there’s a clear risk'],
       preventive: ['Hanya ingin perlindungan tambahan', 'I just want extra protection'],
       unknown: ['Belum yakin risikonya', 'I’m unsure about the risk'],
     },
   },
   alternatives: {
-    prompt: ['Ada pilihan lain yang bisa membantu?', 'Is there another option that could help?'],
+    prompt: ['Ada pilihan lain yang bisa memenuhi kebutuhanmu?', 'Is there another option that would meet your needs?'],
     options: {
-      free_equivalent: ['Ada yang manfaatnya sama tanpa biaya', 'Yes, a free option with the same benefit'],
-      cheaper: ['Ada yang lebih murah', 'Yes, a cheaper option'],
-      insufficient: ['Ada, tapi manfaatnya beda', 'Yes, but it falls short'],
+      free_equivalent: ['Ada yang sama bermanfaat tanpa biaya', 'Yes, a free option with the same benefit'],
+      cheaper: ['Ada yang sama bermanfaat dan lebih murah', 'Yes, a cheaper option that meets my needs'],
+      insufficient: ['Ada, tapi belum cukup', 'Yes, but it falls short'],
       none: ['Belum ada yang sesuai', 'No suitable option yet'],
       unknown: ['Belum mencari', 'I haven’t looked'],
     },
   },
   comfort_safety: {
-    prompt: ['Saat beraktivitas, apa yang ingin kamu rasakan atau perbaiki?', 'What would make the activity better?'],
+    prompt: ['Apa yang paling ingin kamu perbaiki?', 'What would make the activity better?'],
     options: {
       safety: ['Lebih aman', 'Better protection'],
       discomfort: ['Mengatasi rasa tidak nyaman', 'Relief from discomfort'],
-      comfort: ['Lebih nyaman', 'Extra comfort'],
+      comfort: ['Tambah kenyamanan, kondisi sekarang masih cukup', 'Extra comfort, though what I have is fine'],
       both: ['Lebih aman dan nyaman', 'Both protection and comfort'],
     },
   },
@@ -187,7 +189,7 @@ export const decisionQuestionCopy: Partial<Record<string, QuestionCopy>> = {
     prompt: ['Sudah berapa lama kamu menginginkannya?', 'How long have you wanted it?'],
     options: {
       today: ['Baru hari ini', 'Just today'],
-      recent: ['Beberapa hari atau minggu', 'Days or weeks'],
+      recent: ['Kurang dari sebulan, sebelum hari ini', 'Less than a month, before today'],
       months: ['Satu sampai kurang dari enam bulan', 'One to under six months'],
       long_term: ['Enam bulan atau lebih', 'Six months or longer'],
       unknown: ['Tidak ingat', 'I don’t remember'],
@@ -255,10 +257,10 @@ export const decisionQuestionCopy: Partial<Record<string, QuestionCopy>> = {
     },
   },
   promotion_dependency: {
-    prompt: ['Kalau tidak diskon, kamu masih mau beli?', 'Would you still want it without the discount?'],
+    prompt: ['Kalau diskonnya tidak ada, kamu masih ingin barangnya?', 'Would you still want it without the discount?'],
     options: {
-      yes: ['Ya, masih ingin', 'Yes'],
-      wait: ['Ya, tapi menunggu harga lebih baik', 'Yes, but I’d wait for a better price'],
+      yes: ['Ya, aku masih mempertimbangkannya di harga normal', 'Yes, I’d consider it at full price'],
+      wait: ['Ya, tapi aku akan menunggu diskon lain', 'Yes, but I’d wait for another discount'],
       no: ['Tidak, aku tertarik karena diskonnya', 'No, the discount is what drew me in'],
       unknown: ['Belum yakin', 'I’m not sure'],
     },
@@ -275,7 +277,7 @@ export const decisionQuestionCopy: Partial<Record<string, QuestionCopy>> = {
   scarcity: {
     prompt: ['Kalau gampang didapat, kamu masih mau beli?', 'Would you still want it if it were always in stock?'],
     options: {
-      yes: ['Ya, masih ingin', 'Yes'],
+      yes: ['Ya, aku masih ingin beli sekarang', 'Yes, I’d still want to buy it now'],
       later: ['Ya, tapi bisa nanti', 'Yes, but I could wait'],
       no: ['Tidak, aku tertarik karena langka', 'No, being hard to find is what drew me in'],
       unknown: ['Belum yakin', 'I’m not sure'],
@@ -323,3 +325,49 @@ export const decisionQuestionCopy: Partial<Record<string, QuestionCopy>> = {
     },
   },
 };
+
+export const giftProductFitCopy: QuestionCopy = {
+  prompt: ['Barang ini cocok untuk orang yang mau kamu kasih hadiah?', 'Does this item suit the person you’re buying it for?'],
+  options: {
+    exact: ['Ya, sesuai dengan yang dia butuhkan', 'It meets their needs without unnecessary extras'],
+    excessive: ['Sesuai, tapi ada fitur ekstra yang tidak diperlukan', 'It fits, with more features than they need'],
+    partial: ['Ada kekurangan kecil, tapi syarat pentingnya terpenuhi', 'It misses some nice-to-haves, but covers the essentials'],
+    mismatch: ['Ada syarat penting yang tidak terpenuhi', 'It misses an essential requirement'],
+    unknown: ['Belum yakin', 'I’m not sure'],
+  },
+};
+
+const categoryFitCue: Record<ProductPreferenceCategory | 'mouse' | 'laptop', Localized> = {
+  mouse: ['Misalnya, respons klik atau kenyamanan saat dipakai.', 'For example, click response or comfort during use.'],
+  laptop: ['Cek spesifikasi yang kamu perlukan untuk pekerjaanmu.', 'Check the specs your workload requires.'],
+  electronics: ['Misalnya, fitur atau spesifikasi yang kamu perlukan.', 'For example, the features or specs you need.'],
+  helmets: ['Pertimbangkan ukuran, kenyamanan, dan perlindungan yang sudah kamu cek.', 'Consider the fit, comfort, and protection you’ve checked.'],
+  footwear: ['Misalnya, ukuran dan kenyamanan saat dipakai.', 'For example, fit and comfort during use.'],
+  furniture: ['Misalnya, ukuran dan ruang yang kamu punya.', 'For example, dimensions and the space you have.'],
+};
+
+const preferenceFitCue: Partial<Record<ConcreteProductPreference, Localized>> = {
+  design: ['Kamu mengutamakan desain. Pertimbangkan juga apakah barang ini bisa dipakai sesuai kebutuhanmu.', 'You prioritize design. Also consider whether the item works for your needs.'],
+  comfort: ['Kamu mengutamakan kenyamanan. Pertimbangkan bagaimana barang ini akan terasa saat dipakai.', 'You prioritize comfort. Consider how the item would feel in use.'],
+  specifications: ['Kamu mengutamakan spesifikasi. Cek yang kamu perlukan untuk aktivitasmu.', 'You prioritize specs. Check the ones your activities require.'],
+  dimensions: ['Kamu mengutamakan ukuran. Cek apakah barang ini muat di tempatnya.', 'You prioritize dimensions. Check whether the item fits where you’ll use it.'],
+  fit: ['Kamu mengutamakan ukuran yang pas. Cek apakah barang ini pas saat dipakai.', 'You prioritize fit. Check how the item fits in use.'],
+};
+
+export function decisionFitCue(item: Item): Localized | undefined {
+  const category = item.productPreferenceCategory;
+  // A catalog category takes precedence. Title terms only select examples.
+  const specific = category === undefined || category === 'electronics'
+    ? /\bmouse\b/i.test(item.name) ? 'mouse' : /\b(laptop|notebook)\b/i.test(item.name) ? 'laptop' : undefined
+    : undefined;
+  const primary = item.productPreferences?.primary;
+  if (category === 'helmets') return categoryFitCue.helmets;
+  return (primary && preferenceFitCue[primary]) || (specific && categoryFitCue[specific]) ||
+    (category && categoryFitCue[category]) || undefined;
+}
+
+export function prioritizeDecisionFit(item: Item): boolean {
+  const primary = item.productPreferences?.primary;
+  return item.productPreferenceCategory === 'helmets' ||
+    primary === 'specifications' || primary === 'fit' || primary === 'dimensions';
+}

@@ -36,7 +36,8 @@ const body = z.strictObject({
   method: z.enum(['cash', 'installment', 'unknown']),
   session: z.strictObject({
     version: z.literal('2.0.0'),
-    routing: z.literal('adaptive').optional(),
+    routing: z.enum(['adaptive', 'interview']).optional(),
+    interviewFitFirst: z.literal(true).optional(),
     motivation: z.strictObject({ primary: motivation, secondary: motivation.optional() }),
     answers: z.array(z.strictObject({ questionId: z.string().max(80), optionId: z.string().max(80) })).max(10),
   }),
