@@ -62,7 +62,7 @@ const display = new Map([
 ]);
 it('explains primary and mandatory improvements from matching findings in both languages', () => {
   expect(projectAlternatives(result, display, 'IDR', 'en').alternatives[0]).toMatchObject({
-    reason: 'Meets your requirement for at least 16 GB of RAM.',
+    reason: 'Matches your preference for at least 16 GB of RAM.',
     note: 'Misses a preference (color).',
   });
   const a = {

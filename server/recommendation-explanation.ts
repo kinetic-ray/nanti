@@ -180,9 +180,12 @@ export function projectAlternatives(
         finding.requirement.operator === 'at_least'
       ) {
         const gb = new Intl.NumberFormat(language === 'id' ? 'id-ID' : 'en-US').format(value.amount / 1000);
-        explanation = [
+        explanation = reason === 'requirement_improvement' ? [
           `Memenuhi kebutuhan RAM minimal ${gb} GB.`,
           `Meets your requirement for at least ${gb} GB of RAM.`,
+        ][i]! : [
+          `Sesuai dengan preferensimu untuk RAM minimal ${gb} GB.`,
+          `Matches your preference for at least ${gb} GB of RAM.`,
         ][i]!;
       } else {
         explanation = [
