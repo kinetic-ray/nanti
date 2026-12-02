@@ -256,21 +256,6 @@
   cursor: pointer;
 }
 
-.decision-v2-score {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: .375rem;
-  font-size: .875rem;
-  padding-block: .375rem;
-}
-
-.decision-v2-score progress {
-  grid-column: 1 / -1;
-  width: 100%;
-  height: .375rem;
-  accent-color: var(--accent);
-}
-
 .decision-v2 :is(button, a, input, select, summary):focus-visible {
 
   outline: 3px solid var(--focus);
@@ -407,4 +392,35 @@
   cursor: pointer;
   min-height: 44px;
   padding-block: .625rem;
+}
+
+.consumer .product-dialog:has(.decision-v2) > .dialog-header > h2 {
+  font-size: clamp(1.125rem, 4.5vw, 1.4rem);
+}
+
+.consumer .product-dialog:has(.decision-v2-interview) {
+  block-size: min(31rem, 93dvh);
+}
+
+.decision-v2:has(.decision-v2-interview) { gap: .75rem; }
+.decision-v2-interview { gap: .625rem; }
+.decision-v2-interview .decision-v2-step { font-size: .8125rem; }
+
+.decision-v2-product-copy > strong {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-size: .875rem;
+  line-height: 1.3;
+}
+
+.decision-v2 .decision-v2-answers .decision-v2-option {
+  grid-template-columns: minmax(0, 1fr) 1rem;
+  min-height: 44px;
+  padding-block: .5rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .decision-v2 .decision-v2-option { transition: none; }
 }

@@ -1,3 +1,4 @@
+import { interviewCandidates } from './interview-routing.js';
 import {
   questionLimits,
   type DecisionSession,
@@ -634,6 +635,24 @@ export function getNextQuestion(
     question,
     answeredCount,
   });
+
+  if (session.routing === 'interview' && !session.motivation.secondary) {
+    const clarification = conflicts.map(getClarificationQuestion)
+      .find(question => getAnswer(session, question.id) === undefined);
+    if (clarification) return next(clarification);
+
+    const id = interviewCandidates(session, session.motivation.primary).find(candidate => getAnswer(session, candidate) === undefined);
+    if (id === undefined) return complete();
+
+    const question = getQuestion(id);
+    // Retain old option IDs for replay of older routing modes. The interview
+    // uses mutually exclusive fit choices and favors concrete observations.
+    if (id === 'product_fit' || id === 'additional_benefit') {
+      const omitted = id === 'product_fit' ? 'essential' : 'experience';
+      return next({ ...question, options: question.options.filter(option => option.id !== omitted) });
+    }
+    return next(question);
+  }
 
   if (session.routing === 'adaptive' && !session.motivation.secondary) {
     const question = getAdaptiveQuestion(session, session.motivation.primary);

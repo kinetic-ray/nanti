@@ -2,6 +2,7 @@ import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import express from 'express';
 import type { PrismaClient } from './generated/prisma/client.js';
 import { recommendationListing, signRecommendationPreview } from './recommendation-workspace-routes.js';
+import { personalizedRecommendationRoutes } from './personalized-recommendation-routes.js';
 import { recommendationConsumerRoutes } from './recommendation-consumer-routes.js';
 import type { ErrorRequestHandler, Request, Response } from 'express';
 import cookieParser from 'cookie-parser';
@@ -210,6 +211,7 @@ export function createApp({ repository, intelligence, prices, recommendationsDb,
   });
   if (intelligence) api.use('/intelligence', intelligenceRoutes(repository, intelligence, secret));
   if (prices) api.use(priceRoutes(prices));
+  if (recommendationsDb) api.use('/recommendations', personalizedRecommendationRoutes(recommendationsDb, repository, consumer?.financialProfiles));
   if (recommendationsDb) api.use('/recommendations', recommendationConsumerRoutes(recommendationsDb, affiliate));
   api.use(purchaseDestinationRoutes(repository, affiliate, secret));
 

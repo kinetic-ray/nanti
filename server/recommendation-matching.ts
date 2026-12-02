@@ -91,13 +91,24 @@ export function rankAlternatives(
   candidates: readonly RecommendationProduct[],
   options: RecommendationOptions = {},
 ): RecommendationMatch[] {
+  const results = eligibleRecommendationMatches(source, candidates, Date.now(), options);
+  results.sort((a, b) => b.score - a.score ||
+    (b.product.priority ?? 0) - (a.product.priority ?? 0) ||
+    a.product.id.localeCompare(b.product.id));
+  return results.slice(0, Math.max(0, Math.min(3, Math.floor(options.limit ?? 3))))
+    .map(({ product, score, reasons }) => ({ product, score, reasons }));
+}
+
+/** Shared eligibility before V1 presentation priority and result limit. */
+export function eligibleRecommendationMatches(source: RecommendationProduct, candidates: readonly RecommendationProduct[],
+  now: number, options: RecommendationOptions = {}): RecommendationMatch[] {
   if (!source.category || !Number.isSafeInteger(source.priceMinor) || (source.priceMinor ?? 0) <= 0) return [];
   const category = norm(source.category);
   if (!category) return [];
   const eligible = candidates.filter(item =>
     item.id !== source.id && item.published && item.priceVerified &&
-    (item.priceVerifiedAt instanceof Date && item.priceVerifiedAt.getTime() <= Date.now() &&
-      item.priceVerifiedAt.getTime() >= Date.now() - 7 * 86_400_000) &&
+    (item.priceVerifiedAt instanceof Date && item.priceVerifiedAt.getTime() <= now &&
+      item.priceVerifiedAt.getTime() >= now - 7 * 86_400_000) &&
     Number.isSafeInteger(item.priceMinor) && (item.priceMinor ?? 0) > 0 &&
     (item.priceMinor ?? Infinity) < (source.priceMinor ?? 0) &&
     item.currency === source.currency && norm(item.category) === category &&
@@ -105,7 +116,7 @@ export function rankAlternatives(
   );
   const vectors = vectorize([content(source), ...eligible.map(content)]);
   const manual = new Set(options.manuallyLinkedIds ?? []);
-  const results = eligible.map((product, index) => {
+  return eligible.map((product, index) => {
     const similarity = cosine(vectors[0] ?? new Map(), vectors[index + 1] ?? new Map());
     const color = !!norm(source.color) && norm(source.color) === norm(product.color);
     const style = !!norm(source.style) && norm(source.style) === norm(product.style);
@@ -121,9 +132,4 @@ export function rankAlternatives(
     ];
     return { product, score, reasons, explicit };
   }).filter(match => match.explicit || match.score >= 0.25);
-  results.sort((a, b) => b.score - a.score ||
-    (b.product.priority ?? 0) - (a.product.priority ?? 0) ||
-    a.product.id.localeCompare(b.product.id));
-  return results.slice(0, Math.max(0, Math.min(3, Math.floor(options.limit ?? 3))))
-    .map(({ product, score, reasons }) => ({ product, score, reasons }));
 }
