@@ -4,6 +4,7 @@ import { resolve4 } from 'node:dns/promises';
 import { request } from 'node:https';
 import { BlockList } from 'node:net';
 import { Readable } from 'node:stream';
+import { setTimeout as delay } from 'node:timers/promises';
 import { parse, type DefaultTreeAdapterTypes } from 'parse5';
 import { identifyProduct } from './product-identity.js';
 
@@ -25,6 +26,8 @@ export interface ProductMetadata {
 const listingHosts = new Set(['www.tokopedia.com', 'tokopedia.com']);
 const shortHosts = new Set(['tokopedia.link', 'www.tokopedia.link', 'tk.tokopedia.com', 'vt.tokopedia.com']);
 const redirectStatuses = new Set([301, 302, 303, 307, 308]);
+const retryableStatuses = new Set([502, 503, 504]);
+const metadataDeadlineMs = 5000;
 const maxBytes = 1024 * 1024;
 const imageHosts = /(^|\.)(tokopedia\.net|tokopedia-static\.net|tokopedia\.com|tiktokcdn\.com|ibytedtos\.com)$/;
 const maxImageBytes = 195_000;
@@ -187,8 +190,7 @@ function rupiahDisplay(value: string): Price | null {
   return exactPrice(Number(match[1].replace(/\./gu, '')), 'IDR');
 }
 
-function renderedProductPrice(html: string): Price | null {
-  const document = parse(html);
+function renderedProductPrice(document: DefaultTreeAdapterTypes.Document): Price | null {
   const candidates = new Map<number, Price>();
   const misleading = /(?:voucher|cashback|installment|angsuran|shipping|delivery|ongkir|original|strike|slash|old[-_ ]?price|discount[-_ ]?badge|saving)/iu;
   const stack: DefaultTreeAdapterTypes.ChildNode[] = [...document.childNodes];
@@ -342,7 +344,8 @@ function parseMetadata(html: string, url: URL, originalUrl: string): MetadataRes
   let pageIssue: string | undefined;
   let headingIssue: string | undefined;
   let hasVariants = false;
-  const nodes: DefaultTreeAdapterTypes.ChildNode[] = [...parse(html).childNodes];
+  const document = parse(html);
+  const nodes: DefaultTreeAdapterTypes.ChildNode[] = [...document.childNodes];
   while (nodes.length) {
     const node = nodes.pop()!;
     if ('childNodes' in node) {
@@ -483,7 +486,7 @@ function parseMetadata(html: string, url: URL, originalUrl: string): MetadataRes
   // discount badges, vouchers, and installment copy. It outranks social tags that can lag.
   const price = blockedByVariants ? null : hydration?.price ??
     (jsonLdOfferSeen ? (conflictingPublishedPrices ? null : jsonLdPrice) : null) ??
-    (!jsonLdOfferSeen && !hasPriceTag && !hydrationSeen && exactPageIdentity ? renderedProductPrice(html) : null) ??
+    (!jsonLdOfferSeen && !hasPriceTag && !hydrationSeen && exactPageIdentity ? renderedProductPrice(document) : null) ??
     (!jsonLdOfferSeen && !hydrationSeen && exactPageIdentity ? taggedPrice : null);
   const storeName = sellers.size === 1 ? [...sellers][0] ?? null : null;
   if (!title && !price && !imageUrl && !storeName) return { issue: malformed ? 'metadata_malformed' : 'metadata_missing' };
@@ -493,7 +496,7 @@ function parseMetadata(html: string, url: URL, originalUrl: string): MetadataRes
       { imageRecoveryBlocked: true }) } };
 }
 
-async function readHtml(response: Response): Promise<{ html: string } | { issue: string }> {
+async function readHtml(response: Response, signal: AbortSignal): Promise<{ html: string } | { issue: string }> {
   const encoding = response.headers.get('content-encoding');
   const issue = encoding && encoding.toLowerCase() !== 'identity' ? 'unsupported_encoding' :
     Number(response.headers.get('content-length')) > maxBytes ? 'response_too_large' : !response.body ? 'empty_response' : null;
@@ -502,19 +505,23 @@ async function readHtml(response: Response): Promise<{ html: string } | { issue:
     return { issue: issue ?? 'empty_response' };
   }
   const reader = response.body.getReader();
+  const cancel = () => { void reader.cancel().catch(() => {}); };
+  signal.addEventListener('abort', cancel, { once: true });
   const decoder = new TextDecoder();
   let bytes = 0;
   let html = '';
   try {
     for (;;) {
       const { done, value } = await reader.read();
+      signal.throwIfAborted();
       if (done) return bytes ? { html: html + decoder.decode() } : { issue: 'empty_response' };
       bytes += value.byteLength;
       if (bytes > maxBytes) return { issue: 'response_too_large' };
       html += decoder.decode(value, { stream: true });
     }
   } finally {
-    void reader.cancel().catch(() => {});
+    signal.removeEventListener('abort', cancel);
+    cancel();
     reader.releaseLock();
   }
 }
@@ -539,9 +546,15 @@ export async function extractTokopediaMetadata(originalUrl: string, transport: P
   let current = safeHttps(originalUrl);
   let identity = current && listingKey(current);
   const controller = new AbortController();
+  const started = performance.now();
   let host = current?.hostname ?? '';
   let hop = 0;
+  let attempts = 0;
+  let retried = false;
+  let outcome = 'success';
+  let lastStatus: number | undefined;
   const fail = (reason: string, status?: number) => {
+    outcome = reason;
     onDiagnostic?.(reason, host, status);
     return null;
   };
@@ -549,6 +562,18 @@ export async function extractTokopediaMetadata(originalUrl: string, transport: P
   const allowed = (url: URL) => {
     const key = listingKey(url);
     return url.href.length <= 4096 && (identity ? key === identity : Boolean(key) || shortHosts.has(url.hostname));
+  };
+  const fetchPage = async (url: URL) => {
+    controller.signal.throwIfAborted();
+    attempts++;
+    lastStatus = undefined;
+    const response = await transport(url, controller.signal);
+    if (controller.signal.aborted) {
+      void response.body?.cancel().catch(() => {});
+      controller.signal.throwIfAborted();
+    }
+    lastStatus = response.status;
+    return response;
   };
   const extract = async () => {
     if (!current || !allowed(current)) return fail('redirect_disallowed');
@@ -566,7 +591,16 @@ export async function extractTokopediaMetadata(originalUrl: string, transport: P
       if (key) removeSearchTracking(current);
       if (visited.has(current.href)) return fail('redirect_limit');
       visited.add(current.href);
-      const response = await transport(current, controller.signal);
+      let response = await fetchPage(current);
+      const backoffMs = 100 + Math.floor(Math.random() * 101);
+      if (!retried && retryableStatuses.has(response.status) && !response.headers.has('retry-after') &&
+          tokopediaHttpIssue(response, shortHosts.has(host)) === 'http_failure' &&
+          performance.now() - started + backoffMs + 500 < metadataDeadlineMs) {
+        retried = true;
+        void response.body?.cancel().catch(() => {});
+        await delay(backoffMs, undefined, { signal: controller.signal });
+        response = await fetchPage(current);
+      }
       if (redirectStatuses.has(response.status)) {
         const location = response.headers.get('location');
         void response.body?.cancel().catch(() => {});
@@ -582,7 +616,7 @@ export async function extractTokopediaMetadata(originalUrl: string, transport: P
         void response.body?.cancel().catch(() => {});
         return fail(issue, response.status);
       }
-      const page = await readHtml(response);
+      const page = await readHtml(response, controller.signal);
       if ('issue' in page) return fail(page.issue, response.status);
       const result = parseMetadata(page.html, current, originalUrl);
       if (!key) {
@@ -599,13 +633,16 @@ export async function extractTokopediaMetadata(originalUrl: string, transport: P
     timer = setTimeout(() => {
       controller.abort();
       resolve(fail(timeoutReason()));
-    }, 5000);
+    }, metadataDeadlineMs);
   });
   try {
     return await Promise.race([extract().catch((error: unknown) => controller.signal.aborted ? null :
       fail(classifyNetworkError(error, hop > 0))), timeout]);
   } finally {
     clearTimeout(timer);
+    console.info('[product-import]', { merchant: 'tokopedia', host, reason: outcome,
+      ...(lastStatus === undefined ? {} : { status: lastStatus }),
+      durationMs: Math.round(performance.now() - started), attempts });
   }
 }
 

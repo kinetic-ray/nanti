@@ -1,10 +1,54 @@
 import { resolve4 } from 'node:dns/promises';
 import { request } from 'node:https';
+import { readFileSync } from 'node:fs';
 import { expect, it, vi } from 'vitest';
 import { extractTokopediaMetadata } from '../server/tokopedia-metadata.js';
 
 vi.mock('node:dns/promises', () => ({ resolve4: vi.fn() }));
 vi.mock('node:https', () => ({ request: vi.fn() }));
+
+const listingUrl = 'https://www.tokopedia.com/shop/lamp';
+const htmlHeaders = { 'content-type': 'text/html' };
+
+it('retries a transient destination response without resolving the short link again', async () => {
+  const short = 'https://tk.tokopedia.com/fixture';
+  const transport = vi.fn()
+    .mockResolvedValueOnce(new Response(null, { status: 302, headers: { location: listingUrl } }))
+    .mockResolvedValueOnce(new Response(null, { status: 502 }))
+    .mockResolvedValueOnce(new Response(readFileSync(new URL('./fixtures/tokopedia/ambiguous.html', import.meta.url)),
+      { headers: htmlHeaders }));
+  await expect(extractTokopediaMetadata(short, transport)).resolves.toMatchObject({
+    originalUrl: short, title: 'Lamp', price: null, imageUrl: null,
+  });
+  expect(transport.mock.calls.map(([url]) => url.href)).toEqual([short, listingUrl, listingUrl]);
+});
+
+it.each([[503, undefined, 2], [503, '120', 1], [403, undefined, 1], [429, undefined, 1], [404, undefined, 1]])(
+  'bounds HTTP %i with Retry-After %s to %i requests', async (status, retryAfter, attempts) => {
+    const transport = vi.fn(async () => new Response(null, {
+      status, headers: retryAfter ? { 'retry-after': retryAfter } : undefined,
+    }));
+    await expect(extractTokopediaMetadata(listingUrl, transport)).resolves.toBeNull();
+    expect(transport).toHaveBeenCalledTimes(attempts);
+  },
+);
+
+it('cancels a stalled response body when the shared deadline expires', async () => {
+  vi.useFakeTimers();
+  try {
+    const cancel = vi.fn();
+    const report = vi.fn();
+    const body = new ReadableStream({ cancel });
+    const pending = extractTokopediaMetadata(listingUrl, async () => new Response(body, { headers: htmlHeaders }), report);
+    await vi.advanceTimersByTimeAsync(5000);
+    await expect(pending).resolves.toBeNull();
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(body.locked).toBe(false);
+    expect(report).toHaveBeenCalledWith('timeout', 'www.tokopedia.com', undefined);
+  } finally {
+    vi.useRealTimers();
+  }
+});
 
 it('identifies the pinned Tokopedia HTTPS request as Nanti', async () => {
   vi.mocked(resolve4).mockResolvedValueOnce(['23.46.152.213']);
