@@ -177,11 +177,14 @@ export function ItemForm({ item, initialUrl, listId, currency, existingItems, de
   const [savingPreferences, setSavingPreferences] = useState(false);
   const nameInput = useRef<HTMLInputElement>(null);
   const pastePending = useRef(false);
+  const importRequest = useRef<AbortController | null>(null);
   const submitting = useRef(false);
   const saveRequestKey = useRef<string | null>(null);
   const saveFingerprint = useRef<string | null>(null);
   const savedPhotoPath = item && (imageKey || (!removedPhoto && item.hasStoredPhoto))
     ? `/api/wishlists/${listId}/items/${item.id}/${imageKey ? 'uploaded-image' : 'image'}` : null;
+
+  useLayoutEffect(() => () => importRequest.current?.abort(), []);
 
   async function chooseImage(file?: File) {
     if (!file) return;
@@ -231,6 +234,7 @@ export function ItemForm({ item, initialUrl, listId, currency, existingItems, de
   }
 
   async function findProduct(value: string, replaced = false) {
+    if (importRequest.current || submitting.current) return;
     setLookup('');
     setPreview(null);
     setImageFailed(false);
@@ -239,11 +243,14 @@ export function ItemForm({ item, initialUrl, listId, currency, existingItems, de
       setLookup('Enter a valid product link or fill in the details below.');
       return;
     }
+    const controller = new AbortController();
+    importRequest.current = controller;
     setLooking(true);
     try {
       const result = await api<ProductImport>('/products/import', {
-        method: 'POST', data: { url: value.trim() },
+        method: 'POST', data: { url: value.trim() }, signal: controller.signal,
       });
+      if (controller.signal.aborted) return;
       setPreview(result);
       if (result.name && (!name.trim() || (replaced && importedName))) {
         setName(result.name);
@@ -268,17 +275,20 @@ export function ItemForm({ item, initialUrl, listId, currency, existingItems, de
           : 'Some details came through. Check them and fill in anything you want to save.');
       }
     } catch (failure) {
-      setLookup(errorMessage(failure));
+      if (!controller.signal.aborted) setLookup(errorMessage(failure));
     } finally {
-      setShowDetails(true);
-      setLooking(false);
-      if (!item) requestAnimationFrame(() => nameInput.current?.focus());
+      importRequest.current = null;
+      if (!controller.signal.aborted) {
+        setShowDetails(true);
+        setLooking(false);
+        if (!item) requestAnimationFrame(() => nameInput.current?.focus());
+      }
     }
   }
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (looking || busy || submitting.current) return;
+    if (importRequest.current || looking || busy || submitting.current) return;
     if (!showDetails && url.trim()) { await findProduct(url); return; }
     setError('');
     if (!name.trim()) { setError('Enter a product name.'); return; }

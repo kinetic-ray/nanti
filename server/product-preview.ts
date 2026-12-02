@@ -21,7 +21,6 @@ export async function previewProductMetadata(url: URL, request?: typeof fetch, o
     const fetchPage = request;
     const metadata = await extractTokopediaMetadata(url.href, fetchPage && ((target, signal) =>
       fetchPage(target, { redirect: 'manual', signal, headers: { accept: 'text/html' } })), (reason, host, status) => {
-      console.info('[product-import]', { merchant, host: host || url.hostname, reason, ...(status === undefined ? {} : { status }) });
       onDiagnostic?.(reason, host || url.hostname, status);
     });
     if (!metadata) return null;

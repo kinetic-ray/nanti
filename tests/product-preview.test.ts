@@ -95,6 +95,7 @@ describe('Tokopedia redirect diagnostics', () => {
       expect(fetcher).toHaveBeenCalledTimes(2);
       expect(log).toHaveBeenCalledWith('[product-import]', {
         merchant: 'tokopedia', host: 'www.tokopedia.com', reason: 'destination_timeout',
+        attempts: 2, durationMs: expect.any(Number),
       });
       expect(JSON.stringify(log.mock.calls)).not.toContain('secret');
     } finally { log.mockRestore(); }
