@@ -1604,7 +1604,8 @@ a.merchant {
   overflow: hidden;
   padding: 0;
   margin: 0;
-  min-height: 0;
+  min-block-size: 1.5rem;
+  min-inline-size: 1.5rem;
   border: 0;
   background: transparent;
   box-shadow: none;
@@ -1614,6 +1615,21 @@ a.merchant {
   white-space: normal;
   overflow-wrap: anywhere;
   cursor: pointer;
+}
+
+.consumer .product-body > a.merchant {
+  display: inline-grid;
+  align-content: center;
+  min-block-size: 1.5rem;
+  min-inline-size: 1.5rem;
+}
+
+@media (pointer: coarse) {
+  .consumer button.wishlist-product-title,
+  .consumer .product-body > a.merchant {
+    min-block-size: 2.75rem;
+    min-inline-size: 2.75rem;
+  }
 }
 
 .consumer button.wishlist-product-title:hover {

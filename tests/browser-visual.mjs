@@ -4,6 +4,7 @@ import { mkdir } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
+import sharp from 'sharp';
 
 if (process.env.DATABASE_URL !== requireTestDatabaseUrl()) {
   throw new Error('Use the same local DATABASE_URL and TEST_DATABASE_URL for the browser server.');
@@ -71,6 +72,10 @@ async function inspect(label, full = true) {
 }
 
 try {
+  await page.route('**/api/account', async route => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), available: ['google', 'apple'] } });
+  });
   await page.goto('/');
   const create = button('Buat wishlist');
   await visible(create);
@@ -88,10 +93,6 @@ try {
     }
   }
   await page.setViewportSize({ width: 390, height: 850 });
-  await page.route('**/api/account', async route => {
-    const response = await route.fetch();
-    await route.fulfill({ response, json: { ...await response.json(), available: ['google', 'apple'] } });
-  }, { times: 1 });
   await button('Masuk').focus();
   await page.keyboard.press('Enter');
   const account = dialog('Masuk ke Nanti');
@@ -109,9 +110,16 @@ try {
     lists.push(await (await api('/wishlists', 'POST', { name, currency })).json());
   }
   const [first, second] = lists;
+  const jpeg = await sharp({ create: { width: 48, height: 48, channels: 3, background: '#5940a5' } }).jpeg().toBuffer();
+  const uploaded = await context.request.post('/api/uploads/product-image/content', {
+    headers: { ...mutation, 'Content-Type': 'image/jpeg' }, data: jpeg,
+  });
+  assert.equal(uploaded.status(), 201);
+  const { key: fixtureImageKey } = await uploaded.json();
   for (const { name, priceMinor, slug } of products) {
     await api(`/wishlists/${first.id}/items`, 'POST', {
       name, priceMinor, quantity: 1, url: `https://www.ikea.com/us/en/p/${slug}/`,
+      ...(name === 'TERTIAL' && { imageKey: fixtureImageKey }),
     });
   }
   await page.reload();
@@ -128,7 +136,8 @@ try {
     if (!reference) await inspect(`${width}px wishlist`);
     await capture(`wishlist-${width}`);
   }
-  console.log(`PASS render at ${sizes.join(', ')}px (${loadedPhotos}/${products.length} retailer photos available)`);
+  assert.ok(loadedPhotos >= 1, 'The uploaded visual fixture photo should load');
+  console.log(`PASS render at ${sizes.join(', ')}px (${loadedPhotos}/${products.length} photos available)`);
 
   await page.setViewportSize({ width: 390, height: 850 });
   const product = button('Bantu putuskan untuk TERTIAL');
@@ -140,13 +149,15 @@ try {
   if (!reference) await inspect('390px product detail');
   await capture('product-390');
   async function buyingReflection() {
-    await button('Bantu putuskan beli', detail).click();
-    const decision = dialog('Bantu putuskan beli');
+    await button('Pertimbangkan beli', detail).click();
+    const decision = dialog('Pertimbangkan beli');
     await visible(decision);
-    await button('Lanjutkan dengan analisis terbatas', decision).click();
-    await decision.locator('.guided-reasons summary').click();
-    await visible(decision.locator('.guided-reasons fieldset').first());
-    assert.equal(await decision.locator('.guided-reasons fieldset').count(), 6);
+    await visible(decision.getByRole('heading', { name: 'Kenapa kamu mau beli barang ini?' }));
+    assert.equal(await decision.locator('.decision-v2-option').count(), 4);
+    for (let step = 0; step < 12 && !await decision.locator('.decision-v2-recommendation').count(); step++) {
+      await decision.locator('.decision-v2-option').first().click();
+    }
+    await visible(decision.locator('.decision-v2-recommendation').getByRole('heading', { level: 3 }));
     return decision;
   }
   const decision = await buyingReflection();
@@ -216,7 +227,7 @@ try {
       await product.click();
       await inspect(`${width}px product detail`, false);
       const reflection = await buyingReflection();
-      await inspect(`${width}px buying reasons`, false);
+      await inspect(`${width}px buying reflection`, false);
       await button('Selesai', reflection).click();
       await button('Riwayat dan notifikasi harga', detail).click();
       await visible(dialog('Riwayat dan notifikasi harga'));
@@ -288,23 +299,26 @@ try {
     await dialog('Tambah produk').waitFor({ state: 'hidden' });
     await page.evaluate(() => { document.documentElement.style.fontSize = ''; });
 
-    const picker = page.locator('.collection-picker select');
-    await picker.selectOption(second.id);
+    async function pickWishlist(name) {
+      await page.locator('.wishlist-picker-trigger').click();
+      await page.getByRole('listbox').getByRole('option', { name, exact: true }).click();
+    }
+    await pickWishlist(second.name);
     await visible(page.getByRole('heading', { name: second.name, exact: true }));
     const collectionPath = `**/api/wishlists/${first.id}`;
     await page.route(collectionPath, route => route.fulfill({
       status: 503, json: { error: 'Something went wrong. Try again.' },
     }), { times: 1 });
-    await picker.selectOption(first.id);
+    await pickWishlist(first.name);
     await visible(page.getByRole('alert'));
     await button('Coba lagi').click();
     await visible(page.getByRole('heading', { name: 'TERTIAL', exact: true }));
     await button('Switch to English').click();
     assert.equal(await page.locator('html').getAttribute('lang'), 'en');
     await inspect('390px English wishlist');
-    const mediaPath = `**/api/wishlists/${first.id}/items/${itemId}/image`;
-    await page.route(mediaPath, route => route.fulfill({ status: 404 }), { times: 1 });
-    const imageFailure = page.waitForResponse(response => response.url().endsWith(`/items/${itemId}/image`) && response.status() === 404);
+    const mediaPath = `/api/wishlists/${first.id}/items/${itemId}/uploaded-image`;
+    await page.route(url => url.pathname === mediaPath, route => route.fulfill({ status: 404 }), { times: 1 });
+    const imageFailure = page.waitForResponse(response => new URL(response.url()).pathname === mediaPath && response.status() === 404);
     await page.reload();
     await imageFailure;
     const card = page.getByRole('listitem').filter({ has: page.getByRole('heading', { name: 'TERTIAL', exact: true }) });

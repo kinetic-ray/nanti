@@ -249,7 +249,7 @@ export function CreatorWorkspace({ ownerId, draft }: { ownerId: string; draft: u
                 <input name="name" value={pendingName ?? catalog.name} required maxLength={100}
                   disabled={busy || nameDraft.status === 'loading'} onChange={event => {
                     setNameInput(event.target.value);
-                    void nameDraft.persist(event.target.value);
+                    nameDraft.checkpoint(event.target.value);
                   }}
                   aria-describedby="storefront-name-hint" />
                 <small id="storefront-name-hint">{t('Visitors see this name on your storefront. Your storefront link stays the same.')}</small>

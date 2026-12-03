@@ -12,7 +12,7 @@ import { useLocale } from './locale.js';
 import { productSource, productSources as sources } from './workspace-product-source.js';
 import { normalizeProductPriceInput } from './product-price-input.js';
 import { WorkspaceEmpty, WorkspaceHeading, WorkspacePagination, WorkspaceThumbnail } from './admin-workspace.js';
-import { creatorDraftRequest, listProductDrafts, maxCreatorDraftPhoto, restoreProductDraftPhoto } from './creator-drafts.js';
+import { creatorDraftRequest, listProductDrafts, maxCreatorDraftPhoto, restoreProductDraftPhoto, stripProductLinkCredentials } from './creator-drafts.js';
 import type { ProductDraft } from './creator-drafts.js';
 import { useCreatorDraft } from './use-creator-draft.js';
 import { CreatorDraftStatus } from './creator-draft-status.js';
@@ -321,6 +321,9 @@ function ProductEditor({ ownerId, entry, collections, close, saved, draft }: Pro
   const [createdOnServer, setCreatedOnServer] = useState(false);
   const [importNotice, setImportNotice] = useState('');
   const [fields, setFields] = useState<{ title?: string; url?: string; price?: string; photo?: string }>({});
+  const urlError = stripProductLinkCredentials(url) !== url
+    ? l('Hapus nama pengguna atau kata sandi dari tautan produk.', 'Remove the username or password from the product link.')
+    : fields.url;
   const photoError = photo === 'unavailable'
     ? l('Pilih ulang foto atau lanjutkan tanpa foto.', 'Select the photo again or continue without it.') : fields.photo;
   const linkField = useRef<HTMLInputElement>(null);
@@ -337,8 +340,8 @@ function ProductEditor({ ownerId, entry, collections, close, saved, draft }: Pro
     if ((Object.keys(snapshot) as Array<keyof ProductDraft>).every(key => checkpointed.current[key] === snapshot[key])) return;
     checkpointed.current = snapshot;
     setDirty(true);
-    void draft.persist(snapshot);
-  }, [draft.persist, snapshot]);
+    draft.checkpoint(snapshot);
+  }, [draft.checkpoint, snapshot]);
 
   useEffect(() => {
     const frame = requestAnimationFrame(() => (item ? titleField.current : linkField.current)?.focus());
@@ -497,7 +500,7 @@ function ProductEditor({ ownerId, entry, collections, close, saved, draft }: Pro
           <label htmlFor="catalog-url">{l('URL produk', 'Product URL')}</label>
           <div className="aw-link-input">
             <input id="catalog-url" name="url" autoComplete="off" spellCheck={false} ref={linkField} type="url" required maxLength={2048}
-              placeholder="https://…" value={url} aria-invalid={Boolean(fields.url)} aria-describedby={fields.url ? 'catalog-url-error' : undefined}
+              placeholder="https://…" value={url} aria-invalid={Boolean(urlError)} aria-describedby={urlError ? 'catalog-url-error' : undefined}
               onChange={event => {
                 setUrl(event.target.value);
                 setImportNotice('');
@@ -505,7 +508,7 @@ function ProductEditor({ ownerId, entry, collections, close, saved, draft }: Pro
               }} />
             <button type="button" ref={importButton} onClick={() => void importProduct()}>{pending === 'import' ? l('Mengimpor…', 'Importing…') : t('Import details')}</button>
           </div>
-          {fields.url && <p role="alert" className="aw-error" id="catalog-url-error">{fields.url}</p>}
+          {urlError && <p role="alert" className="aw-error" id="catalog-url-error">{urlError}</p>}
           {importNotice && <p role="status" className="aw-notice">{importNotice}</p>}
         </div>
       </fieldset>

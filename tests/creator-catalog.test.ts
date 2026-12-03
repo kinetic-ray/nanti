@@ -63,8 +63,8 @@ it.skipIf(!databaseUrl)('isolates creator drafts and publishes only eligible cat
     await owner!.put(productPath).send({ ...input, photo: 'aW52YWxpZA==' }).expect(400);
     expect((await owner!.get(catalog).expect(200)).body.products).toEqual([]);
     const photo = Buffer.from('ffd8ffc0000b080010002001011100ffda0008010100003f0000ffd9', 'hex').toString('base64');
-    await owner!.put(productPath).send({ ...input, photo }).expect(200);
-    await owner!.put(productPath).send({ ...input, photo }).expect(200);
+    await Promise.all(Array.from({ length: 3 }, () => owner!.put(productPath)
+      .query({ creatorProfileId: ownerProfile.id }).send({ ...input, photo }).expect(200)));
     await owner!.put(productPath).send({ ...input, title: 'Conflicting retry', photo }).expect(409);
     expect((await owner!.get(catalog).expect(200)).body.products).toHaveLength(1);
     await stranger!.put(productPath).send(input).expect(404);

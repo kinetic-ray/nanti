@@ -12,12 +12,12 @@ export function CreatorDraftStatus({ status, dirty, recovered, retry }: {
     ? 'Draf berubah di tab lain. Salin perubahanmu sebelum memuat ulang untuk membuka draf terbaru.'
     : 'The draft changed in another tab. Copy your changes before reloading to open the latest draft.'}</p>;
   if (status === 'error') return <div className="aw-error" role="alert">
-    <p>{id ? 'Cadangan di perangkat ini tidak tersedia. Simpan ke akun sebelum keluar.'
-      : 'Draft backup is unavailable on this device. Save to your account before leaving.'}</p>
+    <p>{id ? 'Cadangan di perangkat ini tidak tersedia.' : 'Draft backup is unavailable on this device.'}
+      {dirty && (id ? ' Simpan ke akun sebelum keluar.' : ' Save to your account before leaving.')}</p>
     {retry && <button type="button" onClick={retry}>{id ? 'Coba simpan cadangan lagi' : 'Retry draft backup'}</button>}
   </div>;
-  if (dirty && status === 'writing') return <p role="status">{id ? 'Menyimpan cadangan di perangkat ini…' : 'Backing up on this device…'}</p>;
-  if (dirty && (status === 'stored' || recovered)) return <p role="status">{id
-    ? 'Draf tersedia di perangkat ini.' : 'Draft backed up on this device.'}</p>;
-  return null;
+  const message = dirty && status === 'writing' ? (id ? 'Menyimpan cadangan di perangkat ini…' : 'Backing up on this device…')
+    : dirty && (status === 'stored' || recovered) ? (id ? 'Draf tersedia di perangkat ini.' : 'Draft backed up on this device.')
+      : '';
+  return <p className="aw-draft-feedback" role="status">{message}</p>;
 }

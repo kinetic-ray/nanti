@@ -79,8 +79,8 @@ function AppearanceEditor({ ownerId, draft, catalog, onSaved, backup }: StudioPr
   useLayoutEffect(() => {
     if (checkpointed.current === design) return;
     checkpointed.current = design;
-    void backup.persist(design);
-  }, [backup.persist, design]);
+    backup.checkpoint(design);
+  }, [backup.checkpoint, design]);
 
   useEffect(() => {
     if (!unsaved) return;

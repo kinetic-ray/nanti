@@ -41,6 +41,20 @@ export function creatorDraftRequest(path: string, profileId: string) {
   return path + '?creatorProfileId=' + encodeURIComponent(profileId);
 }
 
+export function stripProductLinkCredentials(value: string): string {
+  if (!value.includes('@')) return value;
+  try {
+    const url = new URL(value);
+    if (!url.username && !url.password) return value;
+    url.username = '';
+    url.password = '';
+    return url.href;
+  } catch {
+    // A partially entered HTTP URL can already contain user info before it has a host.
+    return value.replace(/^(\s*https?:[/\\]+)[^/\\?#]*@/iu, '$1');
+  }
+}
+
 export class DraftConflictError extends Error {
   override name = 'DraftConflictError';
 }
@@ -112,7 +126,7 @@ function recordKey<K extends Kind>(key: CreatorDraftKey<K>) {
   return [key.owner, key.kind];
 }
 
-export async function readCreatorDraft<K extends Kind>(key: CreatorDraftKey<K>): Promise<DraftRecord<K>> {
+async function loadRecord<K extends Kind>(key: CreatorDraftKey<K>): Promise<DraftRecord<K>> {
   const db = await database();
   return new Promise((resolve, reject) => {
     const transaction = db.transaction(storeName);
@@ -123,6 +137,24 @@ export async function readCreatorDraft<K extends Kind>(key: CreatorDraftKey<K>):
       catch (error) { reject(error); }
     };
   });
+}
+
+export async function readCreatorDraft<K extends Kind>(key: CreatorDraftKey<K>): Promise<DraftRecord<K>> {
+  while (true) {
+    const record = await loadRecord(key);
+    if (record.value === null || !key.kind.startsWith('product:')) return record;
+    const product = record.value as ProductDraft;
+    const url = stripProductLinkCredentials(product.url);
+    if (url === product.url) return record;
+    const value = { ...product, url } as DraftValues[K];
+    try {
+      const revision = await writeCreatorDraft(key, record.revision, value);
+      return { revision, value };
+    } catch (error) {
+      if (!(error instanceof DraftConflictError)) throw error;
+      // A newer checkpoint won the race. Read it before attempting to scrub anything else.
+    }
+  }
 }
 
 export async function writeCreatorDraft<K extends Kind>(
@@ -142,9 +174,12 @@ export async function writeCreatorDraft<K extends Kind>(
         if (decode(key.kind, request.result).revision !== expected) throw new DraftConflictError();
         if (!supportedValue(key.kind, value)) throw new Error('Invalid creator draft');
         // Keep the revision after deletion so a stale tab cannot recreate the draft.
-        const payload = value !== null && key.kind.startsWith('product:')
-          ? { ...value as ProductDraft, photo: restoreProductDraftPhoto((value as ProductDraft).photo) }
-          : value;
+        let payload = value;
+        if (value !== null && key.kind.startsWith('product:')) {
+          const product = value as ProductDraft;
+          payload = { ...product, url: stripProductLinkCredentials(product.url),
+            photo: restoreProductDraftPhoto(product.photo) } as DraftValues[K];
+        }
         store.put({ version, revision, value: payload }, address);
       } catch (error) {
         reject(error);

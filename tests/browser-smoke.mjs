@@ -181,7 +181,7 @@ try {
     if (screenshots) await page.screenshot({ path: join(screenshots, 'p25-comparison-mobile.png') });
     await closeTop();
   });
-  await step('Optional buying reflection and keyboard focus', async () => {
+  await step('Adaptive buying reflection and keyboard focus', async () => {
     const trigger = button(page, 'Purchase tools for Lamp A50');
     await trigger.click();
     const item = dialog('Lamp A50');
@@ -191,18 +191,22 @@ try {
     await focusIs(open);
     await page.keyboard.press('Enter');
     const tool = dialog('Help me decide');
-    await shown(tool.getByRole('heading', { name: 'Current purchase impact' }));
-    await button(tool, 'Continue with this limited analysis').click();
-    await shown(tool.getByText('This is a partial estimate, not a claim that the purchase is safe or affordable.'));
-    await tool.getByText('Buying reasons (optional)', { exact: true }).click();
-    const reflection = tool.locator('.guided-reasons');
-    const answers = reflection.getByRole('button', { name: 'No', exact: true });
-    assert.equal(await answers.count(), 6);
-    for (const answer of await answers.all()) {
-      await answer.click();
-      assert.equal(await answer.getAttribute('aria-pressed'), 'true');
+    const firstQuestion = tool.getByRole('heading', { name: 'Why do you want to buy this?', exact: true });
+    await focusIs(firstQuestion);
+    const reason = button(tool, 'I need it for something');
+    await reason.focus();
+    await page.keyboard.press('Enter');
+    await shown(tool.getByText('Question 2', { exact: true }));
+    await button(tool, 'Back').click();
+    await focusIs(firstQuestion);
+    assert.equal(await reason.getAttribute('aria-pressed'), 'true');
+    await reason.click();
+    const recommendation = tool.locator('.decision-v2-recommendation');
+    for (let step = 0; step < 12 && !await recommendation.count(); step++) {
+      await tool.locator('.decision-v2-option').first().click();
     }
-    await shown(reflection.getByRole('status'));
+    await shown(recommendation.getByRole('heading', { level: 3 }));
+    await shown(recommendation.getByRole('heading', { name: 'What you can do next' }));
     await button(tool, 'Done').click();
     await shown(item);
     await closeTop();

@@ -11,6 +11,7 @@ export function useCreatorDraft<K extends Kind>(owner: string, kind: K) {
   const [hasBackup, setHasBackup] = useState(false);
   const revision = useRef<string | null>(null);
   const queue = useRef(Promise.resolve());
+  const pendingCheckpoint = useRef<{ value: Value<K> } | null>(null);
   const loaded = useRef(false);
   const conflicted = useRef(false);
   const lifetime = useRef<AbortController>(null);
@@ -36,10 +37,11 @@ export function useCreatorDraft<K extends Kind>(owner: string, kind: K) {
     return () => { active = false; };
   }, [owner, kind]);
 
-  const persist = useCallback((value: Value<K> | null): Promise<Status> => {
+  const enqueue = useCallback((takeValue: () => Value<K> | null): Promise<Status> => {
     if (conflicted.current) return Promise.resolve('conflict');
     setStatus('writing');
     const operation = queue.current.then(async (): Promise<Status> => {
+      const value = takeValue();
       if (conflicted.current) return 'conflict';
       try {
         const key = creatorDraftKey(owner, kind);
@@ -71,5 +73,26 @@ export function useCreatorDraft<K extends Kind>(owner: string, kind: K) {
     return settled;
   }, [owner, kind]);
 
-  return { initial, hasBackup, status, persist, signal: () => lifetime.current?.signal };
+  const checkpoint = useCallback((value: Value<K>) => {
+    if (conflicted.current) return;
+    const pending = pendingCheckpoint.current;
+    if (pending) {
+      pending.value = value;
+      return;
+    }
+    const next = { value };
+    pendingCheckpoint.current = next;
+    void enqueue(() => {
+      if (pendingCheckpoint.current === next) pendingCheckpoint.current = null;
+      return next.value;
+    });
+  }, [enqueue]);
+
+  const persist = useCallback((value: Value<K> | null) => {
+    // Save and discard are ordered after earlier checkpoints and before later edits.
+    pendingCheckpoint.current = null;
+    return enqueue(() => value);
+  }, [enqueue]);
+
+  return { initial, hasBackup, status, checkpoint, persist, signal: () => lifetime.current?.signal };
 }

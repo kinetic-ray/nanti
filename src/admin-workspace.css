@@ -721,11 +721,11 @@
 
 
 /* Creator form foundation: exclude embedded storefront controls. */
-.aw[data-workspace="creator"] :where(
+.aw[data-workspace="creator"] form :where(
   input:not([type=checkbox], [type=radio], [type=color], [type=range], [type=file], [type=hidden], [type=button], [type=submit], [type=reset]),
   select,
   textarea
-):where(:not(.storefront *)) {
+):where(:not(.storefront *, .studio *, .aw-filter-row *)) {
   box-sizing: border-box;
   min-height: var(--creator-field-height);
   border-radius: var(--creator-field-radius);
@@ -734,7 +734,7 @@
   line-height: 1.5;
 }
 
-.aw[data-workspace="creator"] textarea:where(:not(.storefront *)) {
+.aw[data-workspace="creator"] form textarea:where(:not(.storefront *, .studio *)) {
   min-height: var(--creator-textarea-height);
 }
 
@@ -750,6 +750,10 @@
 
   .aw[data-workspace="creator"] button.aw-icon-button:where(:not(.storefront *)) {
     min-width: var(--creator-touch-height);
+  }
+
+  .aw[data-workspace="creator"] .aw-filter-row :where(input[type=search], select) {
+    min-height: var(--creator-touch-height);
   }
 }
 
@@ -782,4 +786,9 @@
 
 .aw[data-workspace="creator"] form .aw-field > small:is([role="alert"], .aw-error):where(:not(.storefront *, .studio *)) {
   color: var(--aw-danger);
+}
+
+.aw[data-workspace="creator"] .aw-draft-feedback {
+  margin-block: 0;
+  min-block-size: 1.5em;
 }
