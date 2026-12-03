@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { StorefrontProduct } from '../shared/creator-catalog.js';
+import { CreatorProductDialog } from './creator-product-tile.js';
 import { formatPrice } from '../shared/wishlist.js';
 import { defaultDesign } from './creator-design.js';
 import type { CreatorDesign, CreatorSection } from './creator-design.js';
@@ -65,7 +66,7 @@ export function CreatorStorefront({ design = defaultDesign, embedded = false, wa
     : localActive;
   function filter(nextSearch: string, collectionId: string) {
     if (website) {
-      website.onFilter({ search: nextSearch, category: collections.find(option => option.id === collectionId)?.name ?? '' });
+      website.onFilter({ ...website.filters, search: nextSearch, category: collections.find(option => option.id === collectionId)?.name ?? '' });
     } else {
       setLocalSearch(nextSearch);
       setLocalActive(collectionId);
@@ -202,37 +203,8 @@ export function CreatorStorefront({ design = defaultDesign, embedded = false, wa
       {!catalog && !inline && <section className="storefront-outro" style={{order:99}}><span className="storefront-kicker">{id ? 'DIBUAT DENGAN NANTI' : 'MADE WITH NANTI'}</span><h2>{id ? 'Semua rekomendasi, satu tempat.' : 'Every recommendation, one place.'}</h2><p>{id ? 'Ini contoh etalase kreator. Fitur publikasi dan afiliasi masih dalam pengembangan.' : 'This is a sample storefront. Publishing and affiliate features are still in development.'}</p><a href="/creator">{id ? 'Tentang Nanti Kreator' : 'About Nanti Creator'} ↗</a></section>}
     </Content>
     {outerChrome && <footer className="storefront-footer"><span>nanti<span>.</span> kreator</span><span>{!catalog && (id ? 'Pratinjau konsep · Bukan toko aktif' : 'Concept preview · Not a live shop')}</span></footer>}
-    {catalog && selected?.url && <LiveProductDialog key={selected.id} product={selected} close={closeProduct} showPrices={design.showPrices} website={Boolean(website)} />}{sampleProductDetails && (walkthrough
+    {catalog && selected?.url && <CreatorProductDialog key={selected.id} product={selected} close={closeProduct} showPrices={design.showPrices} website={Boolean(website)} />}{sampleProductDetails && (walkthrough
       ? <dialog ref={sampleDialog} className="storefront-modal storefront-live-dialog" aria-labelledby="storefront-modal-title" onClose={closeProduct}>{sampleProductDetails}</dialog>
       : <div className="storefront-modal-backdrop" onClick={dismissSampleProduct}><section className="storefront-modal" role="dialog" aria-modal="true" aria-labelledby="storefront-modal-title" onClick={event => event.stopPropagation()}>{sampleProductDetails}</section></div>)}
   </div>;
-}
-
-function LiveProductDialog({ product, close, showPrices, website }: {
-  product: { title: string; price: string; description?: string; url?: string; photo: string | null };
-  close: () => void;
-  showPrices: boolean;
-  website: boolean;
-}) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const { language } = useLocale();
-  const id = language === 'id';
-  useEffect(() => {
-    const element = dialog.current;
-    element?.showModal();
-    return () => element?.close();
-  }, []);
-  function dismiss() {
-    dialog.current?.close();
-    close();
-  }
-  return <dialog ref={dialog} className="storefront-modal storefront-live-dialog"
-    aria-labelledby="storefront-live-product" onCancel={event => { event.preventDefault(); dismiss(); }}>
-    <button type="button" className="storefront-modal-close" onClick={dismiss} aria-label={id ? 'Tutup' : 'Close'}>×</button>
-    {product.photo && <img className="storefront-live-photo" src={product.photo} alt="" />}
-    <h2 id="storefront-live-product">{product.title}</h2>
-    {showPrices && product.price && <strong>{product.price}</strong>}
-    {product.description && <p>{product.description}</p>}
-    <a className={website ? 'cw-button cw-button-affiliate' : undefined} href={product.url} target="_blank" rel="noopener noreferrer">{id ? 'Buka toko (tab baru)' : 'Open retailer (new tab)'}</a>
-  </dialog>;
 }

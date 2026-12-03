@@ -26,6 +26,9 @@ try {
         : { status: 401, json: { error: 'Sign in to continue.' } });
       case '/api/account/creator/design': return route.fulfill({ json: { design: null } });
       case '/api/account/creator/catalog': return route.fulfill({ json: { ...profile, products: [] } });
+      case '/api/account/creator/catalog/content': return route.fulfill({ json: {
+        revision: null, content: { version: 1, tagline: '', biography: '', socialLinks: [], about: [] },
+      } });
       case '/api/account/logout':
         logoutRequests++;
         return route.fulfill({ status: 204 });

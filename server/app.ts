@@ -112,11 +112,11 @@ export function createApp({ repository, intelligence, prices, recommendationsDb,
     'https://*.tiktokcdn.com', 'https://tiktokcdn.com', 'https://*.ibytedtos.com', 'https://ibytedtos.com',
     ...(imageStorage ? [imageStorage.origin] : [])];
   app.use(helmet(secureCookies ? {
-    contentSecurityPolicy: { directives: { imgSrc: imageSources,
+    contentSecurityPolicy: { directives: { imgSrc: imageSources, frameSrc: ['https://www.youtube-nocookie.com'],
       connectSrc: ["'self'", ...(imageStorage ? [imageStorage.origin] : [])] } },
   } : {
     strictTransportSecurity: false,
-    contentSecurityPolicy: { directives: { upgradeInsecureRequests: null, imgSrc: imageSources,
+    contentSecurityPolicy: { directives: { upgradeInsecureRequests: null, imgSrc: imageSources, frameSrc: ['https://www.youtube-nocookie.com'],
       connectSrc: ["'self'", ...(imageStorage ? [imageStorage.origin] : [])] } },
   }));
   api.use((_req, res, next) => {
@@ -166,7 +166,7 @@ export function createApp({ repository, intelligence, prices, recommendationsDb,
   const parseJson = express.json({ limit: '12kb' });
   api.use((req, res, next) => {
     if (account && ['PUT', 'PATCH'].includes(req.method) &&
-        /^\/account\/creator\/catalog\/products\/[a-f0-9-]{36}\/?$/iu.test(req.path)) return next();
+        /^\/account\/creator\/catalog\/(?:products\/[a-f0-9-]{36}|content)\/?$/iu.test(req.path)) return next();
     return parseJson(req, res, next);
   });
   if (consumer?.financialProfiles) {

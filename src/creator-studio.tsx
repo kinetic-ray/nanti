@@ -1,8 +1,12 @@
 import { api, errorMessage } from './api.js';
 import { ArrowDown, ArrowUp, Check, ChevronDown, RotateCcw, Sparkles } from 'lucide-react';
-import type { StorefrontProduct } from '../shared/creator-catalog.js';
+import type { CreatorCollection, StorefrontProduct } from '../shared/creator-catalog.js';
+import type { CreatorWebsitePage, SavedCreatorContent } from '../shared/creator-website.js';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { CreatorStorefront } from './creator-storefront.js';
+import { CreatorWebsitePreview } from './creator-website.js';
+import { applyWebsiteTheme, resolveCreatorTheme, websiteThemes } from '../shared/creator-theme.js';
+import type { WebsiteTheme } from '../shared/creator-theme.js';
+import { creatorPreviewCollections } from './creator-theme.js';
 import { applyColorPreset, applyLayoutPreset, presets, validateDesign } from './creator-design.js';
 import type { CreatorDesign, CreatorSection, CreatorTheme, LayoutPreset } from './creator-design.js';
 import { useLocale } from './locale.js';
@@ -42,7 +46,8 @@ const stepLabels = { id: ['Warna', 'Tata letak', 'Kartu produk', 'Huruf', 'Uruta
 const stepHints = { id: ['Pilih palet warna. Tata letak bisa diatur terpisah.', 'Atur bagian atas dan jumlah kolom.', 'Atur cara produk ditampilkan.', 'Pilih gaya judul.', 'Tentukan urutan isi halaman.'], en: ['Choose a color palette. Layout is set separately.', 'Arrange the main section and columns.', 'Control product presentation.', 'Choose the heading style.', 'Order the page sections.'] };
 
 type StudioProps = {
-  ownerId: string; draft: unknown; catalog: { name: string; products: StorefrontProduct[] };
+  ownerId: string; draft: unknown; catalog: { name: string; products: StorefrontProduct[]; collections?: CreatorCollection[] };
+  contentRevision?: string | null;
   onSaved: (design: CreatorDesign) => void;
 };
 
@@ -53,7 +58,7 @@ export function CreatorDesignStudio(props: StudioProps) {
   return <AppearanceEditor {...props} backup={backup} />;
 }
 
-function AppearanceEditor({ ownerId, draft, catalog, onSaved, backup }: StudioProps & {
+function AppearanceEditor({ ownerId, draft, catalog, contentRevision, onSaved, backup }: StudioProps & {
   backup: ReturnType<typeof useCreatorDraft<'appearance'>>;
 }) {
   const ownedKey = storageKey + '.' + ownerId;
@@ -71,11 +76,20 @@ function AppearanceEditor({ ownerId, draft, catalog, onSaved, backup }: StudioPr
   const [saving, setSaving] = useState(false);
   const [hasSavedDraft, setHasSavedDraft] = useState(draft !== null);
   const [mobilePanel, setMobilePanel] = useState<'edit' | 'preview'>('edit');
+  const [previewPage, setPreviewPage] = useState<CreatorWebsitePage>('shop');
+  const [content, setContent] = useState<SavedCreatorContent['content']>();
   const dialog = useRef<HTMLDialogElement>(null);
   const presetTrigger = useRef<HTMLButtonElement | null>(null);
   const unsaved = JSON.stringify(design) !== JSON.stringify(snapshot);
   const stepIndex = steps.indexOf(tab);
   const checkpointed = useRef(design);
+  useEffect(() => {
+    const controller = new AbortController();
+    void api<SavedCreatorContent>(creatorDraftRequest('/account/creator/catalog/content', ownerId), { signal: controller.signal })
+      .then(result => { if (!controller.signal.aborted) setContent(result.content); })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [ownerId, contentRevision]);
   useLayoutEffect(() => {
     if (checkpointed.current === design) return;
     checkpointed.current = design;
@@ -180,7 +194,26 @@ function AppearanceEditor({ ownerId, draft, catalog, onSaved, backup }: StudioPr
     <div className={'studio-workspace studio-show-' + mobilePanel}>
       <aside className="studio-panel">
         {mode === 'easy' ? <div className="studio-easy-setup">
-          <div className="studio-easy-heading"><Sparkles size={18} aria-hidden="true" /><div><h2>{id ? 'Pilih gaya etalase' : 'Choose a storefront style'}</h2><p>{id ? 'Pilih gaya dan warna. Hasilnya langsung terlihat di pratinjau.' : 'Choose a layout and color. The preview updates as you go.'}</p></div></div>
+          <div className="studio-easy-heading"><Sparkles size={18} aria-hidden="true" /><div><h2>{id ? 'Tema situs' : 'Website themes'}</h2><p>{id ? 'Pilih tampilan untuk Beranda, Tentang Saya, dan Etalase.' : 'Choose a look for Home, About Me, and Shop.'}</p></div></div>
+          <fieldset className="studio-preset-fieldset">
+            <legend>{id ? 'Koleksi tema' : 'Theme collection'}</legend>
+            <div className="studio-theme-options">
+              {(Object.keys(websiteThemes) as WebsiteTheme[]).map(name => {
+                const theme = websiteThemes[name];
+                const selected = design.websiteTheme === name || !design.websiteTheme &&
+                  resolveCreatorTheme(design).mode === 'curated' && name === 'editorial';
+                return <button key={name} type="button" aria-label={theme.label} aria-pressed={selected}
+                  aria-describedby={'studio-theme-' + name}
+                  onClick={() => { setDesign(current => applyWebsiteTheme(current, name)); setNotice(''); }}>
+                  <span className={"studio-theme-sample studio-theme-sample-" + name} aria-hidden="true"
+                    style={{ backgroundColor: theme.palette.canvas, color: theme.palette.ink }}><i /><b>Aa</b><i style={{ backgroundColor: theme.palette.accent }} /></span>
+                  <strong>{theme.label}</strong><small id={'studio-theme-' + name}>{theme.description[id ? 'id' : 'en']}</small>
+                </button>;
+              })}
+            </div>
+          </fieldset>
+          <details className="studio-advanced studio-legacy-options" open={!design.websiteTheme}><summary>
+            {id ? 'Tata letak dan palet' : 'Layout and palette settings'}</summary>
           <fieldset className="studio-preset-fieldset"><legend>{id ? 'Tata letak' : 'Layout'}</legend><div className="studio-easy-layout-grid">
             {visibleLayouts.map(option => <button type="button" key={option.value} className="studio-layout-option" aria-pressed={design.layoutPreset === option.value} onClick={() => requestLayoutPreset(option.value)}>
               <span className={'studio-miniature studio-miniature-' + option.value} aria-hidden="true"><i /><i /><i /><b /><small /></span>
@@ -195,6 +228,7 @@ function AppearanceEditor({ ownerId, draft, catalog, onSaved, backup }: StudioPr
             <label>{id ? 'Warna aksen' : 'Accent'}<input type="color" value={design.accent} onChange={event => update({ accent: event.target.value })} /></label>
             <label>{id ? 'Latar belakang' : 'Background'}<input type="color" value={design.background} onChange={event => update({ background: event.target.value })} /></label>
             <label>{id ? 'Warna teks' : 'Text color'}<input type="color" value={design.foreground} onChange={event => update({ foreground: event.target.value })} /></label>
+          </details>
           </details>
           <div className="studio-easy-footer"><button type="button" onClick={() => { setMode('advanced'); setTab('layout'); }}>{id ? 'Sesuaikan detail' : 'Customize details'}</button><button className="aw-primary" type="button" onClick={persist} disabled={saving}>{saving ? (id ? 'Menyimpan…' : 'Saving…') : (id ? 'Terapkan & simpan draf' : 'Apply & save draft')}</button></div>
         </div> : <>
@@ -213,7 +247,23 @@ function AppearanceEditor({ ownerId, draft, catalog, onSaved, backup }: StudioPr
           <div className="studio-panel-footer"><button type="button" onClick={event => { presetTrigger.current = event.currentTarget; setConfirmReset(true); }}>{id ? 'Reset desain' : 'Reset design'}</button><button type="button" onClick={downloadDesign}>{t('Download design backup')}</button><button className="aw-primary" type="button" onClick={persist} disabled={saving}>{id ? 'Simpan draf' : 'Save draft'}</button></div>
         </>}
       </aside>
-      <section className="studio-preview-area" aria-label={id ? 'Pratinjau langsung' : 'Live preview'}><div className="studio-preview-toolbar"><div><strong>{id ? 'Pratinjau langsung' : 'Live preview'}</strong><br /><span className="aw-muted">{id ? 'Etalase publik diperbarui setelah draf ini diterbitkan.' : 'Your public storefront updates when you publish this draft.'}</span></div><div className="studio-viewports"><button type="button" aria-pressed={viewport === 'desktop'} onClick={() => setViewport('desktop')}>{id ? 'Komputer' : 'Desktop'}</button><button type="button" aria-pressed={viewport === 'mobile'} onClick={() => setViewport('mobile')}>{id ? 'Ponsel' : 'Mobile'}</button></div></div><div className={'studio-preview-frame studio-preview-' + viewport}><CreatorStorefront design={design} catalog={catalog} embedded /></div></section>
+      <section className="studio-preview-area" aria-label={id ? 'Pratinjau langsung' : 'Live preview'}>
+        <div className="studio-preview-toolbar"><div><strong>{id ? 'Pratinjau pribadi' : 'Private preview'}</strong><br />
+          <span className="aw-muted">{id ? 'Etalase publik diperbarui setelah draf ini diterbitkan.' : 'Your public storefront updates when you publish this draft.'}</span></div>
+          <div className="studio-viewports"><button type="button" aria-pressed={viewport === 'desktop'} onClick={() => setViewport('desktop')}>{id ? 'Komputer' : 'Desktop'}</button>
+            <button type="button" aria-pressed={viewport === 'mobile'} onClick={() => setViewport('mobile')}>{id ? 'Ponsel' : 'Mobile'}</button></div>
+        </div>
+        <div className="studio-preview-pages" role="group" aria-label={id ? 'Halaman pratinjau' : 'Preview page'}>
+          {(['home', 'about', 'shop'] as const).map(page => <button key={page} type="button" aria-pressed={page === previewPage}
+            onClick={() => setPreviewPage(page)}>{(id ? { home: 'Beranda', about: 'Tentang Saya', shop: 'Etalase' }
+              : { home: 'Home', about: 'About Me', shop: 'Shop' })[page]}</button>)}
+        </div>
+        <div className={'studio-preview-frame studio-preview-' + viewport}>
+          <CreatorWebsitePreview key={previewPage} initialPage={previewPage} mobile={viewport === 'mobile'} site={{
+            ...content, ...catalog, design, collections: creatorPreviewCollections(catalog.collections, catalog.products),
+          }} />
+        </div>
+      </section>
     </div>
     <dialog ref={dialog} className="studio-preset-dialog" aria-labelledby="studio-preset-title" onCancel={event => { event.preventDefault(); cancelPreset(); }} onClick={event => { if (event.target === dialog.current) cancelPreset(); }}>
       <div className="studio-preset-dialog-content"><h2 id="studio-preset-title">{id ? 'Reset desain?' : 'Reset design?'}</h2><p>{id ? 'Semua penyesuaian akan dikembalikan ke tampilan awal.' : 'All custom settings will return to the default design.'}</p>

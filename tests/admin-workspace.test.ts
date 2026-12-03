@@ -47,11 +47,12 @@ it.skipIf(!databaseUrl)('separates Creator, account administrator, and Superadmi
         sessions: { create: { tokenHash: tokenHash(token), verifiedAt: new Date(), expiresAt: new Date(Date.now() + 60_000) } },
       } });
     }
+    const photo = Buffer.from('ffd8ffc0000b080010002001011100ffda0008010100003f0000ffd9', 'hex');
     await db.creatorProduct.createMany({ data: [
       { id: product, profileId: profile, title, url: original, description: '', category: '', published: false },
       { id: sibling, profileId: profile, title: 'Another product', url: original, description: '', category: '', published: false },
       { id: foreign, profileId: otherProfile, title: 'Other profile product', url: original, description: '', category: '', published: false },
-    ] });
+    ].map(row => ({ ...row, photo: Uint8Array.from(photo), hasPhoto: true })) });
     const state = (await consumer.get(catalog).expect(200)).body;
     expect(state.products).toHaveLength(2);
     expect(state.products[0].createdAt).toMatch(/^\d{4}-\d{2}-\d{2}T/u);

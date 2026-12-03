@@ -8,7 +8,11 @@ import { AdminWorkspace, WorkspaceAnalytics, WorkspaceEmpty, WorkspaceHeading, W
 import { api, errorMessage } from './api.js';
 import { CreatorProducts } from './creator-products.js';
 import { CreatorDesignStudio } from './creator-studio.js';
-import { CreatorStorefront } from './creator-storefront.js';
+import { CreatorIdentityEditor } from './creator-identity.js';
+import { CreatorAboutEditor } from './creator-about-editor.js';
+import { CreatorWebsitePreview } from './creator-website.js';
+import { creatorPreviewCollections } from './creator-theme.js';
+import type { SavedCreatorContent } from '../shared/creator-website.js';
 import { LanguagePicker, useLocale } from './locale.js';
 import { useCreatorDraft } from './use-creator-draft.js';
 import { CreatorDraftStatus } from './creator-draft-status.js';
@@ -16,7 +20,7 @@ import { creatorDraftRequest } from './creator-drafts.js';
 import './creator-workspace.css';
 
 const path = '/account/creator/catalog';
-const sections = ['overview', 'products', 'storefront', 'appearance', 'preview', 'settings', 'analytics'] as const;
+const sections = ['overview', 'products', 'storefront', 'identity', 'about', 'appearance', 'preview', 'settings', 'analytics'] as const;
 
 export function CreatorWorkspace({ ownerId, draft }: { ownerId: string; draft: unknown }) {
   const { language, t, date, error } = useLocale();
@@ -33,15 +37,29 @@ export function CreatorWorkspace({ ownerId, draft }: { ownerId: string; draft: u
   const [signingOut, setSigningOut] = useState(false);
   const [reload, setReload] = useState(0);
   const [savedDesign, setSavedDesign] = useState(() => validateDesign(draft));
+  const [previewContent, setPreviewContent] = useState<SavedCreatorContent['content']>();
+  const [previewMobile, setPreviewMobile] = useState(false);
+  const [identityPending, setIdentityPending] = useState(true);
+  const [aboutPending, setAboutPending] = useState(true);
   const nameDraft = useCreatorDraft(ownerId, 'name');
   const [nameInput, setNameInput] = useState<string | null>();
   const pendingName = nameInput === undefined ? nameDraft.initial : nameInput;
   const unpublish = useRef<HTMLDialogElement>(null);
   const catalogRequest = useRef(0);
+  const catalogLoadedAt = useRef(0);
+  const requestedReload = useRef(0);
 
   useEffect(() => {
     if (active === 'appearance') setOpenedAppearance(true);
   }, [active]);
+
+  useEffect(() => {
+    if (active !== 'preview') return;
+    const controller = new AbortController();
+    void api<SavedCreatorContent>(creatorDraftRequest(path + '/content', ownerId), { signal: controller.signal })
+      .then(result => { if (!controller.signal.aborted) setPreviewContent(result.content); }).catch(() => {});
+    return () => controller.abort();
+  }, [active, ownerId, catalog?.contentRevision]);
 
   useEffect(() => {
     if (pendingName === null) return;
@@ -55,6 +73,7 @@ export function CreatorWorkspace({ ownerId, draft }: { ownerId: string; draft: u
     try {
       const data = await api<CreatorCatalog>(creatorDraftRequest(path, ownerId), { signal });
       if (requestId === catalogRequest.current && !signal?.aborted) {
+        catalogLoadedAt.current = Date.now();
         setCatalog(data);
         setLoadFailure('');
       }
@@ -65,6 +84,8 @@ export function CreatorWorkspace({ ownerId, draft }: { ownerId: string; draft: u
 
   useEffect(() => {
     if (active === 'analytics') return;
+    if (active !== 'storefront' && requestedReload.current === reload && Date.now() - catalogLoadedAt.current < 5000) return;
+    requestedReload.current = reload;
     const controller = new AbortController();
     void load(controller.signal).catch(problem => setLoadFailure(errorMessage(problem)));
     return () => controller.abort();
@@ -84,11 +105,19 @@ export function CreatorWorkspace({ ownerId, draft }: { ownerId: string; draft: u
   }
 
   async function publish(published: boolean) {
+    if (!catalog || (published && (identityPending || aboutPending))) return;
     await updateStore(async () => {
-      await api(path + '/publication', { method: 'PUT', data: { published } });
+      await api(creatorDraftRequest(path + '/publication', ownerId), {
+        method: 'PUT', data: { published, contentRevision: catalog.contentRevision },
+      });
       unpublish.current?.close();
     }, t(published ? 'Storefront published.' : 'Storefront unpublished.'));
   }
+
+  const identitySaved = useCallback((revision: string | null) => {
+    setCatalog(current => current && { ...current, contentRevision: revision });
+    void load().catch(problem => setFailure(errorMessage(problem)));
+  }, [load]);
 
   async function saveSettings(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -144,8 +173,13 @@ export function CreatorWorkspace({ ownerId, draft }: { ownerId: string; draft: u
   const store = catalog ? '/store/' + catalog.handle : '';
   const isLive = Boolean(catalog?.publishedDesign);
   const hasDesignUpdate = isLive && JSON.stringify(catalog?.publishedDesign) !== JSON.stringify(savedDesign);
+  const hasContentUpdate = Boolean(isLive && catalog?.contentRevision != null &&
+    catalog.contentRevision !== catalog.publishedContentRevision);
+  const canPublish = visible.length > 0 || catalog?.contentRevision != null;
   const labels = {
     overview: t('Overview'), products: t('Products'), storefront: l('Etalase', 'Storefront'), appearance: t('Appearance'),
+    identity: l('Identitas', 'Identity'),
+    about: l('Tentang Saya', 'About Me'),
     preview: t('Storefront preview'), settings: l('Pengaturan', 'Settings'), analytics: l('Analitik', 'Analytics'),
   };
   const catalogSection = active !== 'analytics';
@@ -154,6 +188,8 @@ export function CreatorWorkspace({ ownerId, draft }: { ownerId: string; draft: u
       { id: 'overview', label: labels.overview, icon: LayoutDashboard },
       { id: 'products', label: labels.products, icon: Package },
       { id: 'storefront', label: labels.storefront, icon: Store },
+      { id: 'identity', label: labels.identity, icon: UserRound },
+      { id: 'about', label: labels.about, icon: FileText },
       { id: 'appearance', label: labels.appearance, icon: Palette },
       { id: 'preview', label: labels.preview, icon: Eye, hidden: true },
       { id: 'analytics', label: labels.analytics, icon: BarChart3 },
@@ -210,15 +246,34 @@ export function CreatorWorkspace({ ownerId, draft }: { ownerId: string; draft: u
         <CreatorProducts ownerId={ownerId} active={active === 'products'} catalog={catalog} load={load}
           openPublishing={() => section.open('storefront')} startDraft={startDraft} />
       </div>
+      <div hidden={active !== 'identity'}>
+        <WorkspaceHeading title={labels.identity} description={l('Atur cara kamu memperkenalkan diri di situsmu.',
+          'Manage how you introduce yourself on your creator website.')} />
+        <CreatorIdentityEditor ownerId={ownerId} onSaved={identitySaved} onPending={setIdentityPending} />
+      </div>
+      <div hidden={active !== 'about'}>
+        <WorkspaceHeading title={labels.about} description={l('Susun cerita, foto, dan tautan untuk memperkenalkan dirimu.',
+          'Arrange stories, photos, and links to introduce yourself.')} />
+        <CreatorAboutEditor ownerId={ownerId} active={active === 'about'} catalog={catalog} design={savedDesign}
+          onSaved={identitySaved} onPending={setAboutPending} />
+      </div>
       {openedAppearance && <div hidden={active !== 'appearance'}>
         <WorkspaceHeading title={labels.appearance} description={l('Atur desain dan urutan konten etalase.', 'Customize your storefront design and section order.')} />
-        <CreatorDesignStudio ownerId={ownerId} draft={draft} catalog={{ name: catalog.name, products: visible }} onSaved={setSavedDesign} />
+        <CreatorDesignStudio ownerId={ownerId} draft={draft} contentRevision={catalog.contentRevision}
+          catalog={{ name: catalog.name, products: visible, collections: catalog.collections }} onSaved={setSavedDesign} />
       </div>}
       {active === 'preview' && <>
         <WorkspaceHeading title={labels.preview}
-          description={t(isLive && !hasDesignUpdate ? 'This is what visitors see now.' : 'Private preview with your saved design and published products.')}
+          description={t('Private preview with your saved design and published products.')}
           action={<button type="button" onClick={() => section.open('storefront')}>{l('Kembali ke etalase', 'Back to storefront settings')}</button>} />
-        <CreatorStorefront preview design={savedDesign} catalog={{ name: catalog.name, products: visible }} />
+        <div className="aw-actions" role="group" aria-label={l('Ukuran pratinjau', 'Preview size')}>
+          <button type="button" aria-pressed={!previewMobile} onClick={() => setPreviewMobile(false)}>{l('Komputer', 'Desktop')}</button>
+          <button type="button" aria-pressed={previewMobile} onClick={() => setPreviewMobile(true)}>{l('Ponsel', 'Mobile')}</button>
+        </div>
+        <div className={'studio-preview-frame studio-preview-' + (previewMobile ? 'mobile' : 'desktop')}>
+          <CreatorWebsitePreview mobile={previewMobile} site={{ ...previewContent, name: catalog.name, design: savedDesign, products: visible,
+            collections: creatorPreviewCollections(catalog.collections, visible) }} />
+        </div>
       </>}
       {active === 'storefront' && <>
         <WorkspaceHeading title={labels.storefront} description={l('Kelola nama dan publikasi etalasemu.', 'Manage your storefront name and publication.')}
@@ -230,14 +285,23 @@ export function CreatorWorkspace({ ownerId, draft }: { ownerId: string; draft: u
             <div className="aw-card-body aw-section-stack">
               <p>{t('{published} of {total} products are published.', { published: visible.length, total: catalog.products.length })}</p>
               {hasDesignUpdate && <p>{t('Publish your saved appearance to show the changes to visitors.')}</p>}
+              {hasContentUpdate && <p>{l('Perubahan situs sudah tersimpan dan siap diterbitkan.',
+                'Saved website changes are ready to publish.')}</p>}
+              {identityPending && <p>{l('Selesaikan draf identitas di perangkat ini sebelum menerbitkan.',
+                'Finish your local identity draft before publishing.')}</p>}
+              {aboutPending && <p>{l('Selesaikan draf Tentang Saya di perangkat ini sebelum menerbitkan.',
+                'Finish your local About Me draft before publishing.')}</p>}
               {!visible.length && <p>{t(catalog.products.length ? 'Publish a product from your catalog to show it here.' : 'Add your first product to get started.')}</p>}
               {notice && <p className="aw-notice" role="status">{notice}</p>}
               {isLive && <p className="aw-public-link"><a href={store} target="_blank" rel="noopener noreferrer">
                 <ExternalLink size={16} aria-hidden="true" />{t('View live storefront')}</a></p>}
               <div className="aw-actions">
-                {!isLive && visible.length > 0 && <button className="aw-primary" type="button" disabled={busy} onClick={() => void publish(true)}>{t('Publish storefront')}</button>}
+                {!isLive && canPublish && <button className="aw-primary" type="button" disabled={busy || identityPending || aboutPending} onClick={() => void publish(true)}>{t('Publish storefront')}</button>}
+                {identityPending && <button type="button" onClick={() => section.open('identity')}>{l('Buka identitas', 'Open identity')}</button>}
+                {aboutPending && <button type="button" onClick={() => section.open('about')}>{l('Buka Tentang Saya', 'Open About Me')}</button>}
                 {!visible.length && <button type="button" onClick={() => section.open('products')}>{t('Manage products')}</button>}
-                {hasDesignUpdate && <button className="aw-primary" type="button" disabled={busy} onClick={() => void publish(true)}>{t('Publish saved design')}</button>}
+                {(hasDesignUpdate || hasContentUpdate) && <button className="aw-primary" type="button" disabled={busy || identityPending || aboutPending}
+                  onClick={() => void publish(true)}>{hasContentUpdate ? l('Terbitkan perubahan tersimpan', 'Publish saved changes') : t('Publish saved design')}</button>}
                 {isLive && <button type="button" disabled={busy} onClick={() => { setFailure(''); unpublish.current?.showModal(); }}>{t('Unpublish storefront')}</button>}
               </div>
             </div>

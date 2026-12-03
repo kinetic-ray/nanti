@@ -1,0 +1,21 @@
+.creator-website .cw-about-block { display: grid; gap: clamp(1rem, 3vw, 1.75rem); padding-block: clamp(1.25rem, 2.5vw, 2.25rem); overflow-wrap: anywhere; }
+.creator-website .cw-about-biography { padding-block-start: 0; }
+.creator-website .cw-about-prose { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 68ch; }
+.creator-website .cw-about-intro { display: grid; align-items: center; gap: clamp(1rem, 5vw, 3rem); }
+.creator-website .cw-about-gallery { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: 1rem; }
+.creator-website .cw-about-photo { overflow: hidden; width: 100%; aspect-ratio: 4 / 3; padding: 0; border: 0; background: var(--cw-panel, #f4eef8); cursor: zoom-in; }
+.creator-website .cw-about-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.creator-website .cw-about-lightbox { width: min(52rem, calc(100% - 2rem)); max-height: 90dvh; padding: 1rem; border: 1px solid var(--cw-line, #e6dff0); background: white; color: var(--cw-ink, #241a3e); }
+.creator-website .cw-about-lightbox::backdrop { background: rgb(20 12 34 / .78); }
+.creator-website .cw-about-lightbox img { display: block; max-width: 100%; max-height: 64dvh; margin: .75rem auto; object-fit: contain; }
+.creator-website .cw-about-lightbox .cw-actions { justify-content: space-between; }
+.creator-website .cw-about-faq details { border-block-end: 1px solid var(--cw-line, #e6dff0); }
+.creator-website .cw-about-faq summary { min-height: 44px; padding: .75rem .25rem; font-weight: 700; cursor: pointer; }
+.creator-website .cw-about-faq p { margin: 0 0 1rem; padding-inline-start: .25rem; }
+.creator-website .cw-about-timeline { margin: 0; padding-inline-start: 1.3rem; display: grid; gap: 1.2rem; }
+.creator-website .cw-about-timeline p { margin-block: .35rem 0; }
+.creator-website .cw-about-links { display: flex; flex-wrap: wrap; gap: .75rem; list-style: none; padding: 0; margin: 0; }
+.creator-website .cw-about-contact { display: grid; justify-items: start; gap: 1rem; }
+.creator-website .cw-about-video { aspect-ratio: 16 / 9; max-width: 52rem; width: 100%; display: grid; place-items: center; background: var(--cw-panel, #f4eef8); }
+.creator-website .cw-about-video iframe { width: 100%; height: 100%; border: 0; }
+@media (min-width: 840px) { .creator-website .cw-about-intro { grid-template-columns: 1.3fr 1fr; } }

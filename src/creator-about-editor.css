@@ -1,0 +1,42 @@
+.about-editor {
+  --creator-textarea-height: 8rem;
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+}
+.about-editor-blocks, .about-block-body, .about-rows, .about-row, .about-product-options, .about-preview {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+}
+.about-editor-blocks { border: 0; padding: 0; margin: 0; }
+.about-editor-blocks[hidden] { display: none; }
+.about-editor-toolbar { align-items: stretch; }
+.about-editor .about-block h3 { display: flex; align-items: center; gap: .5rem; overflow-wrap: anywhere; }
+.about-editor .about-block-actions { padding-top: .5rem; }
+.about-editor :is(button, summary) { min-height: 44px; }
+.about-editor .about-field-feedback { display: flex; gap: .5rem; justify-content: space-between; min-height: 1.5rem; }
+.about-editor .about-field-feedback small { overflow-wrap: anywhere; }
+.about-editor .about-counter { flex: 0 0 auto; margin-inline-start: auto; font-variant-numeric: tabular-nums; }
+.about-editor .about-row, .about-editor .about-product-options {
+  border: 1px solid var(--nanti-color-divider, #e6dff0);
+  padding: .85rem;
+  margin: 0;
+}
+.about-editor .about-row legend, .about-editor .about-product-options legend { padding-inline: .35rem; font-weight: 650; }
+.about-editor .about-product-options label { display: flex; align-items: center; gap: .5rem; min-height: 44px; overflow-wrap: anywhere; }
+.about-editor .about-product-options input { flex: 0 0 auto; width: 1.2rem; height: 1.2rem; }
+.about-editor .about-library { display: grid; gap: .5rem; margin-block: 1rem; overflow: auto; max-height: 58dvh; }
+.about-editor .about-library button { display: flex; align-items: flex-start; gap: .75rem; padding: .8rem; text-align: start; }
+.about-editor .about-library svg { flex: 0 0 auto; }
+.about-editor .about-library button small { display: block; font-weight: 400; }
+.about-editor .about-editor-status { min-height: 2.5rem; }
+.about-editor .about-editor-status p { margin-block: 0; }
+.about-editor .about-conflict { display: grid; justify-items: start; gap: .75rem; padding: 1rem; width: 100%; }
+.about-editor .about-conflict details { width: 100%; overflow-wrap: anywhere; }
+.about-preview-site { width: 100%; margin-inline: auto; border: 1px solid var(--nanti-color-divider, #e6dff0); overflow-wrap: anywhere; }
+.about-preview-site[data-preview-mobile="true"] { max-width: 390px; }
+.about-preview-site[data-preview-mobile="true"] :is(.cw-about-intro, .cw-about-gallery, .cw-product-grid) { grid-template-columns: minmax(0, 1fr); }
+.about-editor .about-sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.about-editor summary:focus-visible { outline: 3px solid var(--aw-focus, #275db4); outline-offset: 2px; }
+@media (min-width: 675px) { .about-editor .about-library { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

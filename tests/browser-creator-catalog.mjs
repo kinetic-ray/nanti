@@ -143,11 +143,11 @@ try {
 
   await button(page, 'Add product').click();
   await heading(page, 'Add product').waitFor();
-  assert.equal(await page.locator('#catalog-url').evaluate(element => document.activeElement === element), true);
+  assert.equal(await page.locator('#catalog-product-name').evaluate(element => document.activeElement === element), true);
   await layout(page, 'creator-editor', 320);
   await button(page, 'Import details').click();
   assert.equal(await page.locator('#catalog-url').getAttribute('aria-invalid'), 'true');
-  await page.getByLabel('Product URL').fill('https://example.com/bag');
+  await page.getByLabel('Affiliate link').fill('https://example.com/bag');
   await button(page, 'Import details').click();
   await page.getByText(/retailer details are unavailable/i).waitFor();
   await page.getByLabel('Product name').fill('Canvas tote');
@@ -161,27 +161,29 @@ try {
     return canvas.toDataURL('image/jpeg').split(',')[1];
   });
   await page.getByLabel('Upload photo').setInputFiles({ name: 'tote.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(image, 'base64') });
-  await page.getByLabel('Price', { exact: true }).fill('125000.50');
-  assert.equal(await page.getByLabel('Price', { exact: true }).inputValue(), '125,000.50');
-  await button(page, 'Save draft').click();
+  await page.getByLabel('Reference price', { exact: true }).fill('125000.50');
+  assert.equal(await page.getByLabel('Reference price', { exact: true }).inputValue(), '125000.50');
+  await page.getByLabel('Reference price', { exact: true }).blur();
+  assert.equal(await page.getByLabel('Reference price', { exact: true }).inputValue(), '125,000.50');
+  await button(page, 'Save product').click();
   const tote = page.getByRole('row').filter({ hasText: 'Canvas tote' });
   await tote.getByText('Draft', { exact: true }).waitFor();
 
   await button(page, 'Add product').click();
-  await page.getByLabel('Product URL').fill('https://www.tokopedia.com/desk/fixture');
+  await page.getByLabel('Affiliate link').fill('https://www.tokopedia.com/desk/fixture');
   await button(page, 'Import details').click();
   await page.waitForFunction(() => document.querySelector('#catalog-product-name')?.value === 'Imported desk lamp');
-  assert.equal(await page.getByLabel('Price', { exact: true }).inputValue(), '89,000');
-  await button(page, 'Save draft').click();
+  assert.equal(await page.getByLabel('Reference price', { exact: true }).inputValue(), '89,000');
+  await button(page, 'Save product').click();
   await page.getByRole('row').filter({ hasText: 'Imported desk lamp' }).waitFor();
 
   await button(page, 'Add product').click();
-  await page.getByLabel('Product URL').fill('https://shopee.co.id/fixture-shopee-i.123.456');
+  await page.getByLabel('Affiliate link').fill('https://shopee.co.id/fixture-shopee-i.123.456');
   await button(page, 'Import details').click();
   await page.getByRole('img', { name: 'Product photo', exact: true }).waitFor();
   assert.equal(await page.getByLabel('Product name').inputValue(), 'Imported Shopee product');
-  assert.equal(await page.getByLabel('Price', { exact: true }).inputValue(), '12,000');
-  await button(page, 'Save draft').click();
+  assert.equal(await page.getByLabel('Reference price', { exact: true }).inputValue(), '12,000');
+  await button(page, 'Save product').click();
   const shopee = page.getByRole('row').filter({ hasText: 'Imported Shopee product' });
   await shopee.waitFor();
 
@@ -194,7 +196,7 @@ try {
   await shopee.waitFor();
   assert.equal(await shopee.locator('img').evaluate(async img => { await img.decode(); return img.naturalWidth; }), 64);
   await button(shopee, 'Edit Imported Shopee product').click();
-  assert.equal(await page.getByLabel('Price', { exact: true }).inputValue(), '12,000');
+  assert.equal(await page.getByLabel('Reference price', { exact: true }).inputValue(), '12,000');
   await button(page, 'Cancel').click();
   await page.getByLabel('Source', { exact: true }).selectOption('all');
   await tote.locator('img').waitFor();
@@ -206,8 +208,8 @@ try {
   await page.getByText('Optional product details').click();
   await page.getByLabel('Color', { exact: true }).fill('Natural');
   await page.getByLabel('Product type', { exact: true }).fill('Tote');
-  await page.getByLabel('Collection (optional)').selectOption('new');
-  await page.getByLabel('Collection name').fill('Everyday');
+  await page.getByLabel('Category (optional)').selectOption('new');
+  await page.getByLabel('Category name').fill('Everyday');
   await button(page, 'Save changes').click();
   await tote.getByText('Everyday', { exact: true }).waitFor();
   await page.getByRole('searchbox', { name: 'Search products', exact: true }).fill('');
@@ -297,6 +299,83 @@ try {
   await visitor.reload();
   await visitor.locator('.storefront-theme-gallery').waitFor();
   await audit(visitor, '.storefront', 'Gallery storefront accessibility');
+
+  await creatorSection('Identity');
+  await heading(page, 'Website identity').waitFor();
+  const tagline = page.getByLabel('Tagline', { exact: true });
+  const biography = page.getByLabel('Biography', { exact: true });
+  await tagline.fill('  Thoughtful finds  ');
+  await biography.fill('First paragraph.\n\nSecond paragraph.');
+  await biography.press('Home');
+  const cursor = await biography.evaluate(field => field.selectionStart);
+  await page.getByText('Draft backed up on this device.').waitFor();
+  assert.equal(await biography.evaluate(field => document.activeElement === field && field.selectionStart), cursor);
+  await button(page, 'Add link').click();
+  await button(page, 'Save identity').click();
+  await page.getByText('Enter a link label.').waitFor();
+  await page.getByText('Enter a valid HTTPS address.').waitFor();
+  const socialUrl = page.getByLabel('HTTPS address');
+  await page.getByLabel('Link label').fill('My links');
+  await socialUrl.fill('https://user:secret@example.com/?ref=studio&source=creator');
+  await page.getByText('Remove credentials from the link. The backup keeps only the destination.').waitFor();
+  await page.getByText('Draft backed up on this device.').waitFor();
+  await button(page, 'Remove link 1').click();
+  await page.getByText('Draft backed up on this device.').waitFor();
+  await page.reload();
+  await button(page, 'Undo removal').click();
+  assert.equal(await socialUrl.inputValue(), 'https://example.com/?ref=studio&source=creator');
+  assert.equal(await tagline.inputValue(), '  Thoughtful finds  ');
+  for (const width of [320, 390, 1440]) await layout(page, 'creator-identity', width);
+  await page.setViewportSize({ width: 320, height: 860 });
+  assert.ok(await tagline.evaluate(field => parseFloat(getComputedStyle(field).fontSize) >= 16));
+  assert.ok(await biography.evaluate(field => field.getBoundingClientRect().height >= 160));
+  assert.ok(await button(page, 'Save identity').evaluate(control => control.getBoundingClientRect().height >= 44));
+  await page.setViewportSize({ width: 1440, height: 860 });
+
+  const contentRoute = '**/api/account/creator/catalog/content?*';
+  await page.route(contentRoute, async route => {
+    if (route.request().method() !== 'PUT') return route.continue();
+    assert.equal((await route.fetch()).status(), 200);
+    await route.abort();
+  });
+  await button(page, 'Save identity').click();
+  await page.getByText(/The save could not be confirmed/u).waitFor();
+  await page.unroute(contentRoute);
+  await page.reload();
+  await button(page, 'Save identity').click();
+  await page.getByText('Identity saved. Publish your changes from Storefront.').waitFor();
+  await visitor.goto(href + '/home');
+  await heading(visitor, 'Updated Browser Storefront').waitFor();
+  assert.equal(await visitor.getByText('Thoughtful finds', { exact: true }).count(), 0);
+  await creatorSection('Storefront');
+  await button(page, 'Publish saved changes').click();
+  await page.getByText('Storefront published.').waitFor();
+  await visitor.reload();
+  await visitor.getByText('Thoughtful finds', { exact: true }).waitFor();
+  assert.equal(await visitor.getByRole('link', { name: 'My links' }).getAttribute('href'),
+    'https://example.com/?ref=studio&source=creator');
+  await visitor.getByRole('navigation', { name: 'Creator navigation' })
+    .getByRole('link', { name: 'About Me', exact: true }).click();
+  assert.equal(await visitor.getByText('First paragraph.', { exact: false }).textContent(), 'First paragraph.\n\nSecond paragraph.');
+
+  await creatorSection('Identity');
+  await tagline.fill('Local edit');
+  await page.getByText('Draft backed up on this device.').waitFor();
+  const contentApi = '/api/account/creator/catalog/content';
+  const serverIdentity = await (await page.request.get(contentApi)).json();
+  assert.equal((await page.request.put(contentApi, { headers: { 'X-Nanti-Request': '1' },
+    data: { ...serverIdentity, content: { ...serverIdentity.content, tagline: 'Newer server edit' } },
+  })).status(), 200);
+  await page.reload();
+  await button(page, 'Use my draft').waitFor();
+  assert.equal(await tagline.inputValue(), 'Local edit');
+  assert.equal(await button(page, 'Save identity').isDisabled(), true);
+  await page.getByText('Review saved identity').click();
+  await page.getByText('Newer server edit', { exact: true }).waitFor();
+  await button(page, 'Use my draft').click();
+  await button(page, 'Save identity').click();
+  await page.getByText('Identity saved. Publish your changes from Storefront.').waitFor();
+
   await creatorSection('Products');
   await button(tote, 'Unpublish Canvas tote updated').click();
   await tote.getByText('Draft', { exact: true }).waitFor();

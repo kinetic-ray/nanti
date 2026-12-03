@@ -424,8 +424,11 @@ model CreatorOnboarding {
 model CreatorProfile {
   page CreatorPage?
   products CreatorProduct[]
+  collections CreatorCollection[]
   handle String @unique @default(uuid()) @db.VarChar(36)
   publishedDesign Json?
+  publishedContent Json?
+  publishedContentRevision String? @db.VarChar(36)
   id        String   @id @default(uuid()) @db.Char(36)
   userId    String   @unique @db.Char(36)
   name      String   @db.VarChar(100)
@@ -448,14 +451,49 @@ model CreatorProduct {
   photo       Bytes?         @db.MediumBlob
   hasPhoto    Boolean        @default(false)
   published   Boolean        @default(false)
+  featured    Boolean        @default(false)
+  editRevision Int           @default(0)
+  collectionEntries CreatorCollectionProduct[]
+  collectionCovers CreatorCollection[] @relation("CreatorCollectionCover")
   createdAt   DateTime       @default(now())
 
   @@index([profileId, published, createdAt])
 }
 
+model CreatorCollection {
+  id             String                     @id @db.Char(36)
+  profileId      String                     @db.Char(36)
+  profile        CreatorProfile             @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  name           String                     @db.VarChar(100)
+  description    String                     @db.VarChar(500)
+  published      Boolean                    @default(false)
+  revision       Int                        @default(0)
+  coverProductId String?                    @db.Char(36)
+  coverProduct   CreatorProduct?            @relation("CreatorCollectionCover", fields: [coverProductId], references: [id], onDelete: SetNull)
+  products       CreatorCollectionProduct[]
+  createdAt      DateTime                   @default(now())
+
+  @@index([profileId, createdAt])
+  @@index([coverProductId])
+}
+
+model CreatorCollectionProduct {
+  collectionId String            @db.Char(36)
+  productId    String            @db.Char(36)
+  position     Int
+  collection   CreatorCollection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  product      CreatorProduct    @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@id([collectionId, productId])
+  @@index([collectionId, position])
+  @@index([productId])
+}
+
 model CreatorPage {
   profileId String         @id @db.Char(36)
   design    Json
+  content   Json?
+  contentRevision String? @db.VarChar(36)
   updatedAt DateTime       @default(now()) @updatedAt
   profile   CreatorProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
 }

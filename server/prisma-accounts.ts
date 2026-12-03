@@ -60,7 +60,10 @@ passwords: passwordAccounts(db, newSession, authToken, tokenHash),
     },
     async saveCreatorDesign(userId: string, design: Prisma.InputJsonValue, profileId?: string) {
       return db.$transaction(async tx => {
-        const profile = await tx.creatorProfile.findUnique({ where: { userId, id: profileId }, select: { id: true } });
+        const [profile] = await tx.$queryRaw<{ id: string }[]>`
+          SELECT id FROM CreatorProfile WHERE userId = ${userId}
+          ${profileId ? Prisma.sql`AND id = ${profileId}` : Prisma.empty} FOR UPDATE
+        `;
         if (!profile) return false;
         await tx.creatorPage.createMany({ data: { profileId: profile.id, design }, skipDuplicates: true });
         await tx.creatorPage.update({ where: { profileId: profile.id }, data: { design } });

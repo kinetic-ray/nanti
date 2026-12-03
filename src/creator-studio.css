@@ -164,6 +164,28 @@
 .studio-preview-frame { border-color: color-mix(in srgb,var(--studio-line) 72%,transparent); border-radius: 4px; box-shadow: 0 6px 20px #241a3e0a; }
 .studio-preview-frame .storefront { min-height: 100%; }
 .studio-preview-mobile .storefront { min-height: 100%; }
+.studio-preview-pages { display: flex; flex-wrap: wrap; gap: .45rem; margin-bottom: .8rem; }
+.studio-preview-pages button { min-height: 44px; }
+.studio-preview-pages button[aria-pressed="true"] { color: var(--aw-primary); border-color: var(--aw-primary); background: var(--aw-canvas); }
+.studio-theme-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .65rem; }
+.studio-theme-options > button {
+  display: grid; justify-items: start; gap: .3rem; min-width: 0; min-height: 44px; padding: .55rem;
+  text-align: start; line-height: 1.35; border-radius: 4px;
+}
+.studio-theme-options > button[aria-pressed="true"] { border-color: var(--aw-primary); outline: 1px solid var(--aw-primary); }
+.studio-theme-options small { color: var(--aw-muted); font-weight: 400; overflow-wrap: anywhere; }
+.studio-theme-sample {
+  display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 9px 44px; align-items: center;
+  gap: .25rem; width: 100%; margin-bottom: .2rem; padding: .4rem; border: 1px solid var(--studio-line);
+}
+.studio-theme-sample i:first-child { grid-column: 1 / -1; height: 1px; background: currentColor; opacity: .45; }
+.studio-theme-sample i:last-child { width: 100%; height: 32px; }
+.studio-theme-sample b { font: 400 1.45rem Georgia, serif; }
+.studio-theme-sample-monograph b, .studio-theme-sample-noir b { font-family: system-ui, sans-serif; font-weight: 800; }
+.studio-theme-sample-noir i:last-child { height: 22px; }
+.studio-theme-sample-bloom i:last-child { border-radius: 16px 16px 2px 2px; height: 40px; }
+.studio-legacy-options .studio-preset-fieldset { margin-top: .75rem; }
+.studio-preview-desktop { max-height: min(55rem, 82dvh); }
 .studio-preview-mobile .storefront-layout-elegant .storefront-featured-art { display: grid; }
 .studio-preview-mobile .storefront-layout-playful .storefront-featured-art { display: none; }
 .studio-panel-footer { gap: .4rem; }

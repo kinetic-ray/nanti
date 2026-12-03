@@ -1,5 +1,11 @@
+import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
+import { creatorIdentity, emptyCreatorWebsiteContent } from '../shared/creator-website.js';
+import type { CreatorIdentity, CreatorWebsiteContent } from '../shared/creator-website.js';
+import { validateCreatorWebsiteContent } from '../shared/creator-content-validation.js';
 import { validateDesign } from '../shared/creator-design.js';
-import type { CreatorProductInput } from '../shared/creator-catalog.js';
+import type { CreatorCollectionInput, CreatorProductInput } from '../shared/creator-catalog.js';
+import { affiliateDestination } from '../shared/creator-product-entry.js';
 import type { PrismaClient } from './generated/prisma/client.js';
 import { Prisma } from './generated/prisma/client.js';
 
@@ -8,6 +14,24 @@ const productFields = {
   currency: true, hasPhoto: true, color: true, productType: true,
 } as const;
 const orderBy = [{ createdAt: 'desc' }, { id: 'asc' }] as const;
+const collectionFields = {
+  id: true, name: true, description: true, published: true, revision: true, coverProductId: true,
+  products: { orderBy: [{ position: 'asc' }, { productId: 'asc' }], select: { productId: true } },
+} satisfies Prisma.CreatorCollectionSelect;
+
+async function lockCatalog(tx: Prisma.TransactionClient, profileId: string) {
+  const [profile] = await tx.$queryRaw<{ id: string }[]>`
+    SELECT id FROM CreatorProfile WHERE id = ${profileId} FOR UPDATE
+  `;
+  return profile;
+}
+
+async function lockProfile(tx: Prisma.TransactionClient, userId: string, profileId: string) {
+  const [profile] = await tx.$queryRaw<{ id: string }[]>`
+    SELECT id FROM CreatorProfile WHERE id = ${profileId} AND userId = ${userId} FOR UPDATE
+  `;
+  return profile;
+}
 
 export function prismaCreatorCatalog(db: PrismaClient) {
   return {
@@ -16,63 +40,241 @@ export function prismaCreatorCatalog(db: PrismaClient) {
     },
     catalog(userId: string) {
       return db.creatorProfile.findUnique({ where: { userId }, select: {
-        name: true, handle: true, publishedDesign: true,
-        products: { orderBy: [...orderBy], select: { ...productFields, published: true, createdAt: true } },
+        name: true, handle: true, publishedDesign: true, publishedContentRevision: true,
+        page: { select: { contentRevision: true } },
+        products: { orderBy: [...orderBy], select: { ...productFields, published: true, featured: true, editRevision: true, createdAt: true } },
+        collections: { orderBy: [...orderBy], select: collectionFields },
       } });
+    },
+    content(userId: string, profileId: string) {
+      return db.creatorProfile.findUnique({
+        where: { userId, id: profileId },
+        select: {
+          page: { select: { content: true, contentRevision: true } },
+        },
+      });
+    },
+    async saveContent(userId: string, profileId: string, patch: CreatorIdentity | Pick<CreatorWebsiteContent, 'about'>, expected: string | null) {
+      return db.$transaction(async tx => {
+        const profile = await lockProfile(tx, userId, profileId);
+        if (!profile) return 'missing';
+        const page = await tx.creatorPage.findUnique({
+          where: { profileId: profile.id },
+          select: { content: true, contentRevision: true },
+        });
+        const currentRevision = page?.contentRevision ?? null;
+        const current = validateCreatorWebsiteContent(page?.content ?? emptyCreatorWebsiteContent());
+        if (!current.success) return 'invalid';
+        // An identical retry can confirm a lost response without changing any saved data.
+        const section = 'about' in patch ? { about: current.data.about } : creatorIdentity(current.data);
+        if (isDeepStrictEqual(section, patch)) return { revision: currentRevision };
+        if (currentRevision !== expected) return 'conflict';
+        const next = validateCreatorWebsiteContent({ ...current.data, ...patch });
+        if (!next.success) return 'invalid';
+        const revision = randomUUID();
+        await tx.creatorPage.upsert({
+          where: { profileId: profile.id },
+          create: {
+            profileId: profile.id,
+            design: validateDesign(undefined),
+            content: next.data,
+            contentRevision: revision,
+          },
+          update: { content: next.data, contentRevision: revision },
+        });
+        return { revision };
+      });
     },
     storefront(handle: string) {
       return db.creatorProfile.findUnique({
         where: { handle, publishedDesign: { not: Prisma.DbNull } },
-        select: { name: true, publishedDesign: true,
-          products: { where: { published: true }, orderBy: [...orderBy], select: productFields } },
+        select: { name: true, publishedDesign: true, publishedContent: true,
+          products: { where: { published: true }, orderBy: [...orderBy], select: { ...productFields, featured: true } },
+          collections: { where: { published: true }, orderBy: [...orderBy], select: collectionFields } },
       });
     },
-    async save(profileId: string, id: string, input: CreatorProductInput, photo: Buffer | null | undefined, edit: boolean) {
+    product(profileId: string, id: string) {
+      return db.creatorProduct.findUnique({ where: { id, profileId }, select: {
+        ...productFields, published: true, featured: true, editRevision: true, createdAt: true,
+        collectionEntries: { select: { collectionId: true } },
+      } });
+    },
+    async save(profileId: string, id: string, input: CreatorProductInput, photo: Buffer | null | undefined, edit: boolean,
+      expected?: number, memberships?: string[]) {
       const data = { ...input, ...(photo !== undefined && {
         photo: photo ? Uint8Array.from(photo) : null, hasPhoto: photo !== null,
       }) };
-      if (edit) return (await db.creatorProduct.updateMany({ where: { id, profileId }, data })).count === 1
-        ? 'saved' : 'missing';
       return db.$transaction(async tx => {
-        const created = await tx.creatorProduct.createMany({ data: { id, profileId, ...data }, skipDuplicates: true });
-        if (created.count) return 'saved';
-        const previous = await tx.creatorProduct.findUnique({ where: { id, profileId }, select: { ...productFields, photo: true } });
+        if (memberships && !await lockCatalog(tx, profileId)) return 'missing';
+        let created = false;
+        if (!edit) {
+          const inserted = await tx.creatorProduct.createMany({ data: { id, profileId, ...data }, skipDuplicates: true });
+          created = Boolean(inserted.count);
+          if (created && !memberships) return { revision: 0 };
+        }
+        if (edit) {
+          const [row] = await tx.$queryRaw<{ id: string }[]>`
+            SELECT id FROM CreatorProduct WHERE id = ${id} AND profileId = ${profileId} FOR UPDATE
+          `;
+          if (!row) return 'missing';
+        }
+        const previous = await tx.creatorProduct.findUnique({ where: { id, profileId }, select: {
+          ...productFields, featured: true, editRevision: true, photo: true,
+          collectionEntries: memberships ? { select: { collectionId: true } } : false,
+        } });
         if (!previous) return 'missing';
         const sameFields = (Object.keys(input) as Array<keyof CreatorProductInput>).every(key => input[key] === previous[key]);
-        const samePhoto = previous.photo ? Boolean(photo?.equals(previous.photo)) : !photo;
-        return sameFields && samePhoto ? 'saved' : 'conflict';
+        const samePhoto = edit && photo === undefined || (previous.photo ? Boolean(photo?.equals(previous.photo)) : !photo);
+        const currentIds = previous.collectionEntries?.map(row => row.collectionId) ?? [];
+        const added = memberships?.filter(id => !currentIds.includes(id)) ?? [];
+        const removed = memberships ? currentIds.filter(id => !memberships.includes(id)) : [];
+        if (!created && sameFields && samePhoto && !added.length && !removed.length) return { revision: previous.editRevision };
+        if (!created && (!edit || expected !== undefined && previous.editRevision !== expected)) return 'conflict';
+        if (added.length) {
+          const collections = await tx.creatorCollection.findMany({ where: { id: { in: added }, profileId },
+            select: { id: true, _count: { select: { products: true } }, products: { orderBy: { position: 'desc' }, take: 1, select: { position: true } } } });
+          const error = collections.length !== added.length ? 'missing_collection'
+            : collections.some(collection => collection._count.products >= 100) ? 'collection_limit' : null;
+          if (error) {
+            if (created) await tx.creatorProduct.delete({ where: { id } });
+            return error;
+          }
+          await tx.creatorCollectionProduct.createMany({ data: collections.map(collection => ({
+            collectionId: collection.id, productId: id, position: (collection.products[0]?.position ?? -1) + 1,
+          })) });
+        }
+        if (removed.length) {
+          await tx.creatorCollectionProduct.deleteMany({ where: { collectionId: { in: removed }, productId: id } });
+          await tx.creatorCollection.updateMany({ where: { id: { in: removed }, profileId, coverProductId: id }, data: { coverProductId: null } });
+        }
+        if (added.length || removed.length) await tx.creatorCollection.updateMany({
+          where: { id: { in: [...added, ...removed] }, profileId }, data: { revision: { increment: 1 } },
+        });
+        if (created) return { revision: 0 };
+        const updated = await tx.creatorProduct.update({ where: { id }, data: {
+          ...data, ...(photo === null && { published: false }), editRevision: { increment: 1 },
+        }, select: { editRevision: true } });
+        return { revision: updated.editRevision };
       });
     },
     async renameStorefront(userId: string, name: string) {
       return (await db.creatorProfile.updateMany({ where: { userId }, data: { name } })).count === 1;
     },
-    async productPublication(profileId: string, id: string, published: boolean) {
-      return (await db.creatorProduct.updateMany({ where: { id, profileId }, data: { published } })).count === 1;
-    },
-    async bulkProductPublication(profileId: string, ids: string[], published: boolean) {
+    async productPublication(profileId: string, ids: string[], published: boolean) {
       return db.$transaction(async tx => {
-        const rows = await tx.$queryRaw<{ id: string }[]>`
-          SELECT id FROM CreatorProduct WHERE profileId = ${profileId} AND id IN (${Prisma.join(ids)})
+        const rows = await tx.$queryRaw<{ id: string; title: string; url: string; hasPhoto: boolean; published: boolean }[]>`
+          SELECT id, title, url, hasPhoto, published FROM CreatorProduct WHERE profileId = ${profileId} AND id IN (${Prisma.join(ids)})
           ORDER BY id FOR UPDATE
         `;
-        if (rows.length !== ids.length) return false;
+        if (rows.length !== ids.length) return 'missing';
+        if (published && rows.some(row => !row.published && (!row.hasPhoto || !row.title.trim() || !affiliateDestination(row.url)))) {
+          return 'incomplete';
+        }
         await tx.creatorProduct.updateMany({ where: { id: { in: ids }, profileId }, data: { published } });
+        return 'saved';
+      });
+    },
+    async saveCollection(profileId: string, id: string, input: CreatorCollectionInput, expected: number | null) {
+      return db.$transaction(async tx => {
+        if (!await lockCatalog(tx, profileId)) return 'missing';
+        const previous = await tx.creatorCollection.findUnique({ where: { id }, select: { ...collectionFields, profileId: true } });
+        if (previous && previous.profileId !== profileId) return 'missing';
+        const { productIds, ...fields } = input;
+        if (previous) {
+          const { profileId: _owner, id: _id, revision, products, ...current } = previous;
+          if (isDeepStrictEqual({ ...current, productIds: products.map(row => row.productId) }, input)) return { revision };
+          if (expected !== revision) return 'conflict';
+        } else if (expected !== null) return 'missing';
+        if (productIds.length) {
+          const owned = await tx.$queryRaw<{ id: string }[]>`
+            SELECT id FROM CreatorProduct WHERE profileId = ${profileId} AND id IN (${Prisma.join(productIds)}) ORDER BY id FOR UPDATE
+          `;
+          if (owned.length !== productIds.length) return 'missing_product';
+        }
+        let revision = 0;
+        if (previous) {
+          const updated = await tx.creatorCollection.update({ where: { id, profileId }, data: { ...fields, revision: { increment: 1 } },
+            select: { revision: true } });
+          revision = updated.revision;
+        } else {
+          const created = await tx.creatorCollection.createMany({ data: { id, profileId, ...fields }, skipDuplicates: true });
+          if (!created.count) return 'missing';
+        }
+        await tx.creatorCollectionProduct.deleteMany({ where: { collectionId: id } });
+        if (productIds.length) await tx.creatorCollectionProduct.createMany({
+          data: productIds.map((productId, position) => ({ collectionId: id, productId, position })),
+        });
+        const prior = previous?.products.map(row => row.productId) ?? [];
+        const changed = [...prior.filter(id => !productIds.includes(id)), ...productIds.filter(id => !prior.includes(id))];
+        if (changed.length) await tx.creatorProduct.updateMany({ where: { id: { in: changed }, profileId }, data: { editRevision: { increment: 1 } } });
+        return { revision };
+      });
+    },
+    async changeCollectionProducts(profileId: string, id: string, ids: string[], remove: boolean) {
+      return db.$transaction(async tx => {
+        if (!await lockCatalog(tx, profileId)) return 'missing';
+        const collection = await tx.creatorCollection.findUnique({ where: { id, profileId }, select: collectionFields });
+        if (!collection) return 'missing';
+        const rows = await tx.$queryRaw<{ id: string }[]>`
+          SELECT id FROM CreatorProduct WHERE profileId = ${profileId} AND id IN (${Prisma.join(ids)}) ORDER BY id FOR UPDATE
+        `;
+        if (rows.length !== ids.length) return 'missing';
+        const prior = collection.products.map(row => row.productId);
+        const next = remove ? prior.filter(id => !ids.includes(id)) : [...new Set([...prior, ...ids])];
+        if (next.length > 100) return 'limit';
+        if (isDeepStrictEqual(prior, next)) return 'saved';
+        await tx.creatorCollectionProduct.deleteMany({ where: { collectionId: id } });
+        if (next.length) await tx.creatorCollectionProduct.createMany({
+          data: next.map((productId, position) => ({ collectionId: id, productId, position })),
+        });
+        await tx.creatorCollection.update({ where: { id }, data: {
+          revision: { increment: 1 },
+          ...(collection.coverProductId && !next.includes(collection.coverProductId) && { coverProductId: null }),
+        } });
+        const changed = [...prior.filter(id => !next.includes(id)), ...next.filter(id => !prior.includes(id))];
+        await tx.creatorProduct.updateMany({ where: { id: { in: changed }, profileId }, data: { editRevision: { increment: 1 } } });
+        return 'saved';
+      });
+    },
+    async removeCollection(profileId: string, id: string, revision: number) {
+      return db.$transaction(async tx => {
+        if (!await lockCatalog(tx, profileId)) return false;
+        const collection = await tx.creatorCollection.findUnique({ where: { id, profileId, revision }, select: collectionFields });
+        if (!collection) return false;
+        await tx.creatorProduct.updateMany({ where: { profileId, id: { in: collection.products.map(row => row.productId) } },
+          data: { editRevision: { increment: 1 } } });
+        await tx.creatorCollection.delete({ where: { id } });
         return true;
       });
     },
     async remove(profileId: string, id: string) {
       return (await db.creatorProduct.deleteMany({ where: { id, profileId } })).count === 1;
     },
-    async storefrontPublication(userId: string, published: boolean) {
+    async storefrontPublication(userId: string, profileId: string, published: boolean, expected: string | null) {
       return db.$transaction(async tx => {
-        const profile = await tx.creatorProfile.findUnique({
-          where: { userId }, select: { id: true, page: { select: { design: true } } },
+        const profile = await lockProfile(tx, userId, profileId);
+        if (!profile) return 'missing';
+        if (!published) {
+          await tx.creatorProfile.update({ where: { id: profile.id }, data: {
+            publishedDesign: Prisma.DbNull, publishedContent: Prisma.DbNull, publishedContentRevision: null,
+          } });
+          return 'saved';
+        }
+        const page = await tx.creatorPage.findUnique({
+          where: { profileId }, select: { design: true, content: true, contentRevision: true },
         });
-        if (!profile) return false;
+        const revision = page?.contentRevision ?? null;
+        if (revision !== expected) return 'conflict';
+        const content = page?.content == null ? null : validateCreatorWebsiteContent(page.content);
+        if ((content && !content.success) || (revision !== null && !content)) return 'invalid';
+        if (!content && await tx.creatorProfile.count({
+          where: { id: profileId, publishedContent: { not: Prisma.DbNull } },
+        })) return 'invalid';
         await tx.creatorProfile.update({ where: { id: profile.id }, data: {
-          publishedDesign: published ? validateDesign(profile.page?.design) : Prisma.DbNull,
+          publishedDesign: validateDesign(page?.design),
+          ...(content && { publishedContent: content.data, publishedContentRevision: revision }),
         } });
-        return true;
+        return 'saved';
       });
     },
     privatePhoto(userId: string, id: string) {
