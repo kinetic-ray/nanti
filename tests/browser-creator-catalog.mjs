@@ -263,6 +263,15 @@ try {
   await visitor.keyboard.press('Escape');
   await productDialog.waitFor({ state: 'hidden' });
   assert.equal(await viewProduct.evaluate(element => element === document.activeElement), true);
+  assert.equal((await visitor.goto(href + '/home'))?.status(), 200);
+  await heading(visitor, 'Updated Browser Storefront').waitFor();
+  await visitor.getByRole('link', { name: 'View product Canvas tote updated', exact: true }).waitFor();
+  assert.equal(await heading(visitor, 'Imported desk lamp').count(), 0, 'Draft products stay out of Home');
+  assert.equal((await visitor.goto(href + '/about'))?.status(), 200);
+  await heading(visitor, 'About Me').waitFor();
+  assert.equal(await visitor.getByRole('link', { name: 'About Me', exact: true }).count(), 0);
+  assert.equal((await visitor.goto(href + '/shop'))?.status(), 200);
+  await viewProduct.waitFor();
   await creatorSection('Appearance');
   await button(page, 'See more styles').click();
   for (const [label, preset] of [

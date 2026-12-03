@@ -1,3 +1,5 @@
+import { creatorWebsitePattern } from '../shared/creator-website.js';
+
 const prefetchedRoutes = new Set<string>();
 
 export function navigateTo(path: string, options: { replace?: boolean } = {}) {
@@ -41,8 +43,8 @@ export function prefetchInternalNavigation(event: Event) {
     load = import('./creator.js');
   } else if (url.pathname === '/creator/demo') {
     load = import('./creator-storefront.js');
-  } else if (url.pathname.startsWith('/store/')) {
-    load = import('./creator-workspace.js');
+  } else if (creatorWebsitePattern.test(url.pathname)) {
+    load = import('./creator-website.js');
   } else if (url.pathname === '/admin') {
     load = url.searchParams.get('view') === 'accounts' ? import('./account-admin.js') : import('./admin.js');
   }

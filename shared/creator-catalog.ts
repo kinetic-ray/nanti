@@ -1,4 +1,5 @@
 import type { CreatorDesign } from './creator-design.js';
+import type { CreatorAboutBlock } from './creator-website.js';
 import type { Currency } from './wishlist.js';
 
 export type CreatorProductInput = {
@@ -24,4 +25,5 @@ export type PublicStorefront = {
   name: string;
   design: CreatorDesign;
   products: StorefrontProduct[];
+  about?: CreatorAboutBlock[];
 };

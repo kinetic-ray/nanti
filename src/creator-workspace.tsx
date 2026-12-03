@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { ArrowLeft, BarChart3, CircleCheck, Clock3, ExternalLink, Eye, FileText, LayoutDashboard, LogOut, Package, Palette, Plus, Settings, Store, UserRound } from 'lucide-react';
-import type { CreatorCatalog, PublicStorefront } from '../shared/creator-catalog.js';
+import type { CreatorCatalog } from '../shared/creator-catalog.js';
 import { validateDesign } from '../shared/creator-design.js';
 import { announceAuthChange } from './account.js';
 import { AdminWorkspace, WorkspaceAnalytics, WorkspaceEmpty, WorkspaceHeading, WorkspaceLoading, WorkspaceStats, WorkspaceThumbnail, useWorkspaceSection } from './admin-workspace.js';
@@ -294,28 +294,4 @@ export function CreatorWorkspace({ ownerId, draft }: { ownerId: string; draft: u
     </>}
     {active === 'analytics' && <WorkspaceAnalytics language={language} />}
   </AdminWorkspace>;
-}
-
-
-export function LiveCreatorStorefront() {
-  const { language } = useLocale();
-  const [store, setStore] = useState<PublicStorefront>();
-  const [error, setError] = useState('');
-  const [revision, setRevision] = useState(0);
-  useEffect(() => {
-    const controller = new AbortController();
-    const handle = location.pathname.split('/')[2];
-    api<PublicStorefront>('/account/creator/storefront/' + encodeURIComponent(handle ?? ''), { signal: controller.signal })
-      .then(setStore, failure => { if (!controller.signal.aborted) setError(errorMessage(failure)); });
-    return () => controller.abort();
-  }, [revision]);
-  if (store) return <CreatorStorefront design={store.design} catalog={store} />;
-  return <div className="creator-workspace"><main className="catalog-shell catalog-main">
-    {error ? <><h1>{language === 'id' ? 'Etalase tidak tersedia' : 'Storefront unavailable'}</h1>
-      {error !== 'This creator resource could not be found.' && <button type="button" onClick={() => {
-        setError(''); setRevision(value => value + 1);
-      }}>{language === 'id' ? 'Coba lagi' : 'Try again'}</button>}
-      <p><a href="/creator">{language === 'id' ? 'Kembali ke Nanti Kreator' : 'Back to Nanti Creator'}</a></p></>
-      : <p role="status">{language === 'id' ? 'Membuka etalase…' : 'Loading storefront…'}</p>}
-  </main></div>;
 }
