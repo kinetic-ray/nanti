@@ -1,14 +1,14 @@
 .aw, .aw-gate {
   --aw-canvas: #f8f7fa;
-  --aw-paper: #fff;
-  --aw-ink: #241a3e;
-  --aw-muted: #615774;
-  --aw-divider: #e6dff0;
-  --aw-field: #897d9d;
-  --aw-primary: #5335aa;
-  --aw-accent: #efe8fc;
-  --aw-focus: #275db4;
-  --aw-danger: #982440;
+  --aw-paper: var(--nanti-color-surface);
+  --aw-ink: var(--nanti-color-ink);
+  --aw-muted: var(--nanti-color-muted);
+  --aw-divider: var(--nanti-color-divider);
+  --aw-field: var(--nanti-color-field);
+  --aw-primary: var(--nanti-color-primary);
+  --aw-accent: var(--nanti-color-accent-surface);
+  --aw-focus: var(--nanti-color-focus);
+  --aw-danger: var(--nanti-color-danger);
   --aw-radius: 8px;
   --aw-shadow: 0 1px 2px #30214e0a;
   font-family: 'Plus Jakarta Sans', Aptos, 'Segoe UI', system-ui, sans-serif;
@@ -633,6 +633,18 @@
   --creator-content-padding: 1.5rem;
   --creator-action-height: 2rem;
   --creator-primary-height: 2.25rem;
+  --creator-field-height: 3rem;
+  --creator-field-radius: .5rem;
+  --creator-field-padding-inline: .875rem;
+  --creator-field-padding-block: .75rem;
+  --creator-field-font-size: 1rem;
+  --creator-textarea-height: 7rem;
+  --creator-touch-height: 2.75rem;
+  --creator-focus-width: 3px;
+  --creator-field-gap: 1.5rem;
+  --creator-label-gap: .5rem;
+  --creator-label-size: .875rem;
+  --creator-helper-size: .8125rem;
 }
 
 .aw[data-workspace="creator"] .aw-main {
@@ -705,4 +717,69 @@
   .aw[data-workspace="creator"] .aw-heading {
     flex-wrap: wrap;
   }
+}
+
+
+/* Creator form foundation: exclude embedded storefront controls. */
+.aw[data-workspace="creator"] :where(
+  input:not([type=checkbox], [type=radio], [type=color], [type=range], [type=file], [type=hidden], [type=button], [type=submit], [type=reset]),
+  select,
+  textarea
+):where(:not(.storefront *)) {
+  box-sizing: border-box;
+  min-height: var(--creator-field-height);
+  border-radius: var(--creator-field-radius);
+  padding: var(--creator-field-padding-block) var(--creator-field-padding-inline);
+  font-size: var(--creator-field-font-size);
+  line-height: 1.5;
+}
+
+.aw[data-workspace="creator"] textarea:where(:not(.storefront *)) {
+  min-height: var(--creator-textarea-height);
+}
+
+.aw[data-workspace="creator"] :where(input, select, textarea, button, a):where(:not(.storefront *)):focus-visible {
+  outline: var(--creator-focus-width) solid var(--aw-focus);
+  outline-offset: 2px;
+}
+
+@media (pointer: coarse), (max-width: 47.99rem) {
+  .aw[data-workspace="creator"] :where(button, a.aw-button):where(:not(.storefront *)) {
+    min-height: var(--creator-touch-height);
+  }
+
+  .aw[data-workspace="creator"] button.aw-icon-button:where(:not(.storefront *)) {
+    min-width: var(--creator-touch-height);
+  }
+}
+
+
+/* Creator form spacing and readable field hierarchy. */
+.aw[data-workspace="creator"] form .aw-fields:where(:not(.storefront *, .studio *)) {
+  gap: var(--creator-field-gap);
+}
+
+.aw[data-workspace="creator"] form .aw-field:where(:not(.storefront *, .studio *, .aw-filter-row *)) {
+  min-width: 0;
+  gap: var(--creator-label-gap);
+}
+
+.aw[data-workspace="creator"] form :is(label.aw-field, .aw-field > label):where(:not(.storefront *, .studio *, .aw-filter-row *)) {
+  font-size: var(--creator-label-size);
+  font-weight: 600;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.aw[data-workspace="creator"] form .aw-field > small:where(:not(.storefront *, .studio *, .aw-filter-row *)) {
+  margin: 0;
+  color: var(--aw-muted);
+  font-size: var(--creator-helper-size);
+  font-weight: 400;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.aw[data-workspace="creator"] form .aw-field > small:is([role="alert"], .aw-error):where(:not(.storefront *, .studio *)) {
+  color: var(--aw-danger);
 }

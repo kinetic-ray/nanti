@@ -9,19 +9,19 @@
 body:has(.consumer) { background: #f8f6fc; }
 
 .consumer {
-  --ink: #241a3e;
-  --muted: #615774;
-  --accent: #5335aa;
+  --ink: var(--nanti-color-ink);
+  --muted: var(--nanti-color-muted);
+  --accent: var(--nanti-color-primary);
   --accent-strong: #392374;
   --plum: #30214e;
-  --paper: #fff;
-  --line: #e6dff0;
-  --field: #897d9d;
-  --wash: #efe8fc;
+  --paper: var(--nanti-color-surface);
+  --line: var(--nanti-color-divider);
+  --field: var(--nanti-color-field);
+  --wash: var(--nanti-color-accent-surface);
   --mint: #cef5e1;
   --mint-ink: #205440;
-  --danger: #982440;
-  --focus: #275db4;
+  --danger: var(--nanti-color-danger);
+  --focus: var(--nanti-color-focus);
   --radius: .75rem;
   --card-radius: 1.25rem;
   --shadow: 0 6px 24px #30214e0a;

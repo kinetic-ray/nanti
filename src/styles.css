@@ -1,4 +1,14 @@
 :root {
+  /* Shared semantic color foundation */
+  --nanti-color-surface: #fff;
+  --nanti-color-ink: #241a3e;
+  --nanti-color-muted: #615774;
+  --nanti-color-primary: #5335aa;
+  --nanti-color-divider: #e6dff0;
+  --nanti-color-field: #897d9d;
+  --nanti-color-accent-surface: #efe8fc;
+  --nanti-color-focus: #275db4;
+  --nanti-color-danger: #982440;
   font: 16px/1.5 Aptos, "Segoe UI", system-ui, sans-serif;
   color: #211b37;
   background: #f6f5fc;
