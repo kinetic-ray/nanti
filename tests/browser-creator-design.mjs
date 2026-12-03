@@ -25,7 +25,7 @@ try {
   const pageErrors = [];
   let savedDesign;
   page.on('pageerror', error => pageErrors.push(error.message));
-  await page.route('**/api/account/creator/design', async route => {
+  await page.route(url => url.pathname === '/api/account/creator/design', async route => {
     savedDesign = route.request().postDataJSON().design;
     await route.fulfill({ status: 204 });
   });

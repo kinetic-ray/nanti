@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Eye, EyeOff, Package, Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import type { CatalogProduct, CreatorCatalog, CreatorProductInput } from '../shared/creator-catalog.js';
@@ -12,6 +12,10 @@ import { useLocale } from './locale.js';
 import { productSource, productSources as sources } from './workspace-product-source.js';
 import { normalizeProductPriceInput } from './product-price-input.js';
 import { WorkspaceEmpty, WorkspaceHeading, WorkspacePagination, WorkspaceThumbnail } from './admin-workspace.js';
+import { creatorDraftRequest, listProductDrafts, maxCreatorDraftPhoto, restoreProductDraftPhoto } from './creator-drafts.js';
+import type { ProductDraft } from './creator-drafts.js';
+import { useCreatorDraft } from './use-creator-draft.js';
+import { CreatorDraftStatus } from './creator-draft-status.js';
 
 const base = '/account/creator/catalog/products';
 const pageSize = 10;
@@ -19,7 +23,9 @@ type Edit = { id: string; item?: CatalogProduct };
 const sorts = ['recent', 'oldest', 'name', 'price'] as const;
 type Sort = typeof sorts[number];
 
-export function CreatorProducts({ catalog, load, openPublishing, startDraft }: {
+export function CreatorProducts({ ownerId, active, catalog, load, openPublishing, startDraft }: {
+  ownerId: string;
+  active: boolean;
   catalog: CreatorCatalog;
   load: () => Promise<void>;
   openPublishing: () => void;
@@ -40,6 +46,8 @@ export function CreatorProducts({ catalog, load, openPublishing, startDraft }: {
   const [notice, setNotice] = useState('');
   const [showPublishLink, setShowPublishLink] = useState(false);
   const previousDraft = useRef<string | null>(null);
+  const checkedRecovery = useRef(false);
+  const [multipleDrafts, setMultipleDrafts] = useState(false);
   const editTrigger = useRef<string | null>(null);
   const add = useRef<HTMLButtonElement>(null);
   const confirmation = useRef<HTMLDialogElement>(null);
@@ -69,6 +77,25 @@ export function CreatorProducts({ catalog, load, openPublishing, startDraft }: {
     setNotice('');
     setEditor(current => current ?? { id: startDraft });
   }, [startDraft]);
+
+  useEffect(() => {
+    if (!active || checkedRecovery.current) return;
+    let cancelled = false;
+    void listProductDrafts(ownerId).then(kinds => {
+      if (cancelled) return;
+      checkedRecovery.current = true;
+      const drafts = kinds.flatMap<Edit>(kind => {
+        if (kind === 'product:create') return [{ id: crypto.randomUUID() }];
+        const item = catalog.products.find(product => kind === 'product:edit:' + product.id);
+        return item ? [{ id: item.id, item }] : [];
+      });
+      if (drafts.length === 1) setEditor(current => current ?? drafts[0]!);
+      setMultipleDrafts(drafts.length > 1);
+    }, () => {
+      if (!cancelled) checkedRecovery.current = true;
+    });
+    return () => { cancelled = true; };
+  }, [active, catalog.products, ownerId]);
 
   useEffect(() => {
     if (deleting) {
@@ -131,13 +158,15 @@ export function CreatorProducts({ catalog, load, openPublishing, startDraft }: {
       action={!editor && <button type="button" className="aw-primary" ref={add} onClick={() => openEditor()}>
         <Plus size={17} aria-hidden="true" />{t('Add product')}
       </button>} />
-    {editor ? <ProductEditor key={editor.id} entry={editor}
+    {editor ? <ProductDraftEditor key={editor.id} ownerId={ownerId} entry={editor}
       collections={[...new Set(catalog.products.map(item => item.category).filter(Boolean))]}
       close={closeEditor} saved={async () => {
         setNotice(t('Product saved.'));
         closeEditor();
         try { await load(); } catch (problem) { setFailure(errorMessage(problem)); }
       }} /> : <div className="aw-section-stack">
+        {multipleDrafts && <p role="status">{l('Ada beberapa draf di perangkat ini. Pilih Tambah produk atau buka produk yang ingin kamu lanjutkan.',
+          'Several drafts are on this device. Choose Add product or open the product you want to continue editing.')}</p>}
       {failure && !deleting && <p className="aw-error" role="alert">{error(failure)} {failure === 'Sign in to continue.'
         ? <a href="/account?next=creator">{t('Sign in again')}</a>
         : <button type="button" onClick={() => { setFailure(''); void load().catch(problem => setFailure(errorMessage(problem))); }}>{t('Try again')}</button>}</p>}
@@ -253,34 +282,63 @@ function displayPrice(price: string, language: 'id' | 'en') {
   return match[2] === undefined ? whole : (whole || '0') + (language === 'id' ? ',' : '.') + match[2];
 }
 
-function ProductEditor({ entry, collections, close, saved }: {
+type ProductEditorProps = {
   entry: Edit; collections: string[]; close: () => void; saved: () => Promise<void>;
+};
+
+function ProductDraftEditor({ ownerId, ...props }: ProductEditorProps & { ownerId: string }) {
+  const { language } = useLocale();
+  const draft = useCreatorDraft(ownerId, props.entry.item ? `product:edit:${props.entry.id}` : 'product:create');
+  if (draft.status === 'loading') return <p role="status">{language === 'id' ? 'Memeriksa draf…' : 'Checking for a draft…'}</p>;
+  return <ProductEditor {...props} ownerId={ownerId} draft={draft} />;
+}
+
+function ProductEditor({ ownerId, entry, collections, close, saved, draft }: ProductEditorProps & {
+  ownerId: string;
+  draft: ReturnType<typeof useCreatorDraft<'product:create' | `product:edit:${string}`>>;
 }) {
   const { language, t, error } = useLocale();
   const l = (id: string, en: string) => language === 'id' ? id : en;
   const item = entry.item;
-  const [color, setColor] = useState(item?.color ?? '');
-  const [productType, setProductType] = useState(item?.productType ?? '');
-  const [newCollection, setNewCollection] = useState(false);
-  const [importedPhoto, setImportedPhoto] = useState('');
-  const [title, setTitle] = useState(item?.title ?? '');
-  const [url, setUrl] = useState(item?.url ?? '');
-  const [description, setDescription] = useState(item?.description ?? '');
-  const [category, setCategory] = useState(item?.category ?? '');
-  const [price, setPrice] = useState(item?.priceMinor == null ? '' : String(item.priceMinor / 100));
-  const [currency, setCurrency] = useState<Currency>(item?.currency ?? 'IDR');
-  const [photo, setPhoto] = useState<File | 'import' | 'remove' | null>(null);
+  const recovered = draft.initial;
+  const [color, setColor] = useState(recovered?.color ?? item?.color ?? '');
+  const [productType, setProductType] = useState(recovered?.productType ?? item?.productType ?? '');
+  const [newCollection, setNewCollection] = useState(() => Boolean(recovered?.newCollection ||
+    (recovered?.category && !collections.includes(recovered.category))));
+  const [title, setTitle] = useState(recovered?.title ?? item?.title ?? '');
+  const [url, setUrl] = useState(recovered?.url ?? item?.url ?? '');
+  const [description, setDescription] = useState(recovered?.description ?? item?.description ?? '');
+  const [category, setCategory] = useState(recovered?.category ?? item?.category ?? '');
+  const [price, setPrice] = useState(recovered?.price ?? (item?.priceMinor == null ? '' : String(item.priceMinor / 100)));
+  const [currency, setCurrency] = useState<Currency>(recovered?.currency ?? item?.currency ?? 'IDR');
+  const [photo, setPhoto] = useState<ProductDraft['photo']>(() => recovered ? restoreProductDraftPhoto(recovered.photo) : null);
   const [localPhoto, setLocalPhoto] = useState('');
   const [pending, setPending] = useState<'import' | 'save' | null>(null);
-  const [dirty, setDirty] = useState(false);
+  const [dirty, setDirty] = useState(Boolean(recovered));
   const [failure, setFailure] = useState('');
+  const [discarding, setDiscarding] = useState(false);
+  const [cleanupPending, setCleanupPending] = useState(false);
+  const [createdOnServer, setCreatedOnServer] = useState(false);
   const [importNotice, setImportNotice] = useState('');
   const [fields, setFields] = useState<{ title?: string; url?: string; price?: string; photo?: string }>({});
+  const photoError = photo === 'unavailable'
+    ? l('Pilih ulang foto atau lanjutkan tanpa foto.', 'Select the photo again or continue without it.') : fields.photo;
   const linkField = useRef<HTMLInputElement>(null);
   const titleField = useRef<HTMLInputElement>(null);
   const priceField = useRef<HTMLInputElement>(null);
   const photoField = useRef<HTMLInputElement>(null);
   const importButton = useRef<HTMLButtonElement>(null);
+  const productId = item ? entry.id : recovered?.id ?? entry.id;
+  const snapshot = useMemo<ProductDraft>(() => ({
+    id: productId, title, url, description, category, newCollection, color, productType, price, currency, photo,
+  }), [productId, title, url, description, category, newCollection, color, productType, price, currency, photo]);
+  const checkpointed = useRef(snapshot);
+  useLayoutEffect(() => {
+    if ((Object.keys(snapshot) as Array<keyof ProductDraft>).every(key => checkpointed.current[key] === snapshot[key])) return;
+    checkpointed.current = snapshot;
+    setDirty(true);
+    void draft.persist(snapshot);
+  }, [draft.persist, snapshot]);
 
   useEffect(() => {
     const frame = requestAnimationFrame(() => (item ? titleField.current : linkField.current)?.focus());
@@ -288,9 +346,11 @@ function ProductEditor({ entry, collections, close, saved }: {
   }, [item]);
   useEffect(() => {
     setLocalPhoto('');
-    if (!(photo instanceof File)) return;
+    if (!(photo instanceof Blob)) return;
     let active = true;
-    void photoDataUrl(photo).then(source => { if (active) setLocalPhoto(source); }, () => {});
+    void photoDataUrl(photo).then(source => { if (active) setLocalPhoto(source); }, () => {
+      if (active) setPhoto('unavailable');
+    });
     return () => { active = false; };
   }, [photo]);
   useEffect(() => {
@@ -320,19 +380,19 @@ function ProductEditor({ entry, collections, close, saved }: {
         setPrice(String(result.price.priceMinor / 100));
         setCurrency(result.price.currency);
       }
-      const canImportPhoto = (photo === null && !item?.image) || photo === 'import';
+      const canImportPhoto = (photo === null && !item?.image) ||
+        (photo && typeof photo === 'object' && 'jpeg' in photo && photo.imported);
       if (result.imagePath && canImportPhoto) {
         try {
-          setImportedPhoto(await retailerPhoto(url.trim(), result.imagePath,
-            result.productUrl, result.shopeeImageProof));
-          setPhoto('import');
+          const jpeg = await retailerPhoto(url.trim(), result.imagePath, result.productUrl, result.shopeeImageProof);
+          const prepared = restoreProductDraftPhoto({ jpeg, imported: true });
+          if (prepared === 'unavailable') throw new Error('Retailer photo unavailable');
+          setPhoto(prepared);
         } catch {
           setImportNotice(l('Detail diimpor. Foto belum tersedia dan bisa kamu unggah sendiri.', 'Details were imported. You can upload a photo.'));
-          setDirty(true);
           return;
         }
       }
-      setDirty(true);
       setImportNotice(t('Review the imported details before saving.'));
     } catch {
       setImportNotice(t('Could not import retailer details. Enter them below or try again.'));
@@ -352,7 +412,7 @@ function ProductEditor({ entry, collections, close, saved }: {
       title: title.trim() ? undefined : t('Enter a product name.'),
       url: safeImportUrl(url.trim()) ? undefined : t('Enter a valid product link.'),
       price: price.trim() && !validPrice ? l('Masukkan harga yang valid, maksimal 21.474.836,47.', 'Enter a valid price up to 21,474,836.47.') : undefined,
-      photo: fields.photo,
+      photo: photoError,
     };
     setFields(errors);
     if (errors.url || errors.title || errors.price || errors.photo) {
@@ -363,30 +423,76 @@ function ProductEditor({ entry, collections, close, saved }: {
     setFailure('');
     try {
       let encoded: string | null | undefined = photo === 'remove' ? null : undefined;
-      if (photo instanceof File) {
-        try { encoded = await photoBase64(await creatorJpeg(photo)); }
+      let checkpoint = snapshot;
+      if (photo instanceof Blob) {
+        try {
+          encoded = await photoBase64(await creatorJpeg(photo));
+          checkpoint = { ...snapshot, photo: { jpeg: encoded } };
+        }
         catch {
           setFields(previous => ({ ...previous, photo: t('Could not read this photo. Choose another image up to 15 MB.') }));
           requestAnimationFrame(() => photoField.current?.focus());
           return;
         }
-      } else if (photo === 'import') encoded = importedPhoto;
+      } else if (photo && typeof photo === 'object') encoded = photo.jpeg;
+      if (checkpoint !== snapshot) {
+        checkpointed.current = checkpoint;
+        setPhoto(checkpoint.photo);
+      }
+      const backup = await draft.persist(checkpoint);
+      if (backup === 'conflict') return;
       const priceMinor = price.trim() ? amount : null;
       const data: CreatorProductInput = { title, url: url.trim(), description, category, color, productType, priceMinor, currency: priceMinor === null ? null : currency };
-      await api(base + '/' + entry.id, { method: item ? 'PATCH' : 'PUT', data: { ...data, photo: encoded } });
+      await api(creatorDraftRequest(base + '/' + productId, ownerId), {
+        method: item || createdOnServer ? 'PATCH' : 'PUT', data: { ...data, photo: encoded }, signal: draft.signal(),
+      });
+      const removed = await draft.persist(null);
       setDirty(false);
+      if (removed === 'error' && (backup === 'stored' || draft.hasBackup)) {
+        setCleanupPending(true);
+        return;
+      }
       await saved();
     } catch (problem) {
-      setFailure(errorMessage(problem));
+      if (!item && !createdOnServer && problem instanceof Error && 'status' in problem && problem.status === 409) {
+        setCreatedOnServer(true);
+        setFailure(l('Produk ini sudah dibuat. Periksa isianmu, lalu simpan sebagai perubahan.',
+          'This product was already created. Review your entries, then save them as changes.'));
+      } else setFailure(errorMessage(problem));
     } finally { setPending(null); }
   }
 
-  const image = photo instanceof File ? localPhoto : photo === 'import' ? 'data:image/jpeg;base64,' + importedPhoto : photo === 'remove' ? '' : item?.image;
-  return <form className="aw-section-stack" onChange={() => setDirty(true)} noValidate onSubmit={event => void save(event)}>
+  async function discard() {
+    if (dirty && !window.confirm(t('Discard unsaved changes?'))) return;
+    if (!dirty && !draft.hasBackup) { close(); return; }
+    setDiscarding(true);
+    try {
+      const removed = await draft.persist(null);
+      if (removed === 'ready' || (!draft.hasBackup && removed === 'error') || removed === 'conflict') close();
+    } finally { setDiscarding(false); }
+  }
+
+  if (cleanupPending) return <div className="aw-section-stack">
+    <p className="aw-error" role="alert">{l('Produk tersimpan. Cadangan di perangkat ini belum bisa dihapus.',
+      'Product saved. The backup on this device could not be removed.')}</p>
+    <div className="aw-actions">
+      <button type="button" disabled={discarding} onClick={async () => {
+        setDiscarding(true);
+        try {
+          if (await draft.persist(null) !== 'error') await saved();
+        } finally { setDiscarding(false); }
+      }}>{l('Coba hapus cadangan lagi', 'Retry removing backup')}</button>
+      <button type="button" disabled={discarding} onClick={() => void saved()}>{l('Tutup editor', 'Close editor')}</button>
+    </div>
+  </div>;
+
+  const image = photo instanceof Blob ? localPhoto : photo && typeof photo === 'object'
+    ? 'data:image/jpeg;base64,' + photo.jpeg : photo === 'remove' ? '' : item?.image;
+  return <form className="aw-section-stack" noValidate onSubmit={event => void save(event)}>
     <section className="aw-card">
       <header className="aw-card-header"><div><h2>{t('Product link')}</h2>
         <p>{l('Impor detail dari Shopee atau Tokopedia, atau isi data sendiri.', 'Import details from Shopee or Tokopedia, or fill them in yourself.')}</p></div></header>
-      <fieldset className="aw-card-body aw-fields" disabled={pending !== null}>
+      <fieldset className="aw-card-body aw-fields" disabled={pending !== null || discarding}>
         <div className="aw-field aw-full">
           <label htmlFor="catalog-url">{l('URL produk', 'Product URL')}</label>
           <div className="aw-link-input">
@@ -395,7 +501,7 @@ function ProductEditor({ entry, collections, close, saved }: {
               onChange={event => {
                 setUrl(event.target.value);
                 setImportNotice('');
-                if (photo === 'import') { setPhoto(null); setImportedPhoto(''); }
+                if (photo && typeof photo === 'object' && 'jpeg' in photo && photo.imported) setPhoto(null);
               }} />
             <button type="button" ref={importButton} onClick={() => void importProduct()}>{pending === 'import' ? l('Mengimpor…', 'Importing…') : t('Import details')}</button>
           </div>
@@ -406,7 +512,7 @@ function ProductEditor({ entry, collections, close, saved }: {
     </section>
     <section className="aw-card">
       <header className="aw-card-header"><h2>{t('Product details')}</h2></header>
-      <fieldset className="aw-card-body aw-fields" disabled={pending !== null}>
+      <fieldset className="aw-card-body aw-fields" disabled={pending !== null || discarding}>
         <label className="aw-field aw-full">{t('Product name')}
           <input id="catalog-product-name" name="title" autoComplete="off" ref={titleField} required maxLength={160} value={title}
             aria-invalid={Boolean(fields.title)} aria-describedby={fields.title ? 'catalog-title-error' : undefined} onChange={event => setTitle(event.target.value)} />
@@ -447,38 +553,42 @@ function ProductEditor({ entry, collections, close, saved }: {
     </section>
     <section className="aw-card">
       <header className="aw-card-header"><h2>{t('Product photo (optional)')}</h2></header>
-      <fieldset className="aw-card-body aw-photo-editor" disabled={pending !== null}>
-        {image && <img key={image} className="aw-edit-photo" src={image} alt={t('Product photo')} onError={event => { event.currentTarget.hidden = true; }} />}
+      <fieldset className="aw-card-body aw-photo-editor" disabled={pending !== null || discarding}>
+        {image && <img key={image} className="aw-edit-photo" src={image} alt={t('Product photo')} onError={event => {
+          event.currentTarget.hidden = true;
+          if (photo instanceof Blob || (photo && typeof photo === 'object')) setPhoto('unavailable');
+        }} />}
         <div className="aw-field">
           <label htmlFor="catalog-photo">{l(image ? 'Ganti foto' : 'Unggah foto', image ? 'Replace photo' : 'Upload photo')}</label>
           <input id="catalog-photo" name="photo" type="file" accept="image/*" ref={photoField}
-            aria-invalid={Boolean(fields.photo)} aria-describedby={fields.photo ? 'catalog-photo-error' : undefined}
+            aria-invalid={Boolean(photoError)} aria-describedby={photoError ? 'catalog-photo-error' : undefined}
             onChange={event => {
               const file = event.target.files?.[0];
               event.target.value = '';
               if (!file) return;
-              if (file.size > 15 * 1024 * 1024) {
+              if (file.size > maxCreatorDraftPhoto) {
                 setFields(previous => ({ ...previous, photo: l('Pilih foto berukuran maksimal 15 MB.', 'Choose a photo up to 15 MB.') }));
                 return;
               }
               setFields(previous => ({ ...previous, photo: undefined }));
               setPhoto(file);
             }} />
-          {fields.photo && <small role="alert" className="aw-error" id="catalog-photo-error">{fields.photo}</small>}
+          {photoError && <small role="alert" className="aw-error" id="catalog-photo-error">{photoError}</small>}
           {photo instanceof File && <small role="status">{photo.name}</small>}
-          {(image || photo instanceof File || fields.photo) && <button type="button" onClick={() => {
-            if (image || photo instanceof File) { setPhoto('remove'); setImportedPhoto(''); setDirty(true); }
+          {(image || photo instanceof Blob || photoError) && <button type="button" onClick={() => {
+            if (image || photo instanceof Blob) setPhoto('remove');
+            else if (photo === 'unavailable') setPhoto(null);
             setFields(previous => ({ ...previous, photo: undefined }));
           }}>{t('Continue without photo')}</button>}
         </div>
       </fieldset>
     </section>
+    <CreatorDraftStatus status={draft.status} dirty={dirty} recovered={Boolean(recovered)}
+      retry={dirty ? () => void draft.persist(snapshot) : undefined} />
     {failure && <p role="alert" className="aw-error">{error(failure)} {failure === 'Sign in to continue.' && <a href="/account?next=creator">{t('Sign in again')}</a>}</p>}
     <div className="aw-actions">
-      <button type="submit" className="aw-primary" disabled={pending !== null}>{pending === 'save' ? l('Menyimpan…', 'Saving…') : item ? t('Save changes') : t('Save draft')}</button>
-      <button type="button" disabled={pending !== null} onClick={() => {
-        if (!dirty || window.confirm(t('Discard unsaved changes?'))) close();
-      }}>{t('Cancel')}</button>
+      <button type="submit" className="aw-primary" disabled={pending !== null || discarding || draft.status === 'conflict'}>{pending === 'save' ? l('Menyimpan…', 'Saving…') : item || createdOnServer ? t('Save changes') : t('Save draft')}</button>
+      <button type="button" disabled={pending !== null || discarding} onClick={() => void discard()}>{t('Cancel')}</button>
     </div>
   </form>;
 }

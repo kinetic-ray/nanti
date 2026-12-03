@@ -1,4 +1,4 @@
-export async function creatorJpeg(file: File): Promise<Blob> {
+export async function creatorJpeg(file: Blob): Promise<Blob> {
   if (!file.type.startsWith('image/') || file.size > 15 * 1024 * 1024) throw new Error('Invalid photo');
   const picture = new Image();
   picture.src = await photoDataUrl(file);

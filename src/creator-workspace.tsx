@@ -10,6 +10,9 @@ import { CreatorProducts } from './creator-products.js';
 import { CreatorDesignStudio } from './creator-studio.js';
 import { CreatorStorefront } from './creator-storefront.js';
 import { LanguagePicker, useLocale } from './locale.js';
+import { useCreatorDraft } from './use-creator-draft.js';
+import { CreatorDraftStatus } from './creator-draft-status.js';
+import { creatorDraftRequest } from './creator-drafts.js';
 import './creator-workspace.css';
 
 const path = '/account/creator/catalog';
@@ -30,6 +33,9 @@ export function CreatorWorkspace({ ownerId, draft }: { ownerId: string; draft: u
   const [signingOut, setSigningOut] = useState(false);
   const [reload, setReload] = useState(0);
   const [savedDesign, setSavedDesign] = useState(() => validateDesign(draft));
+  const nameDraft = useCreatorDraft(ownerId, 'name');
+  const [nameInput, setNameInput] = useState<string | null>();
+  const pendingName = nameInput === undefined ? nameDraft.initial : nameInput;
   const unpublish = useRef<HTMLDialogElement>(null);
   const catalogRequest = useRef(0);
 
@@ -37,10 +43,17 @@ export function CreatorWorkspace({ ownerId, draft }: { ownerId: string; draft: u
     if (active === 'appearance') setOpenedAppearance(true);
   }, [active]);
 
+  useEffect(() => {
+    if (pendingName === null) return;
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [pendingName]);
+
   const load = useCallback(async (signal?: AbortSignal) => {
     const requestId = ++catalogRequest.current;
     try {
-      const data = await api<CreatorCatalog>(path, { signal });
+      const data = await api<CreatorCatalog>(creatorDraftRequest(path, ownerId), { signal });
       if (requestId === catalogRequest.current && !signal?.aborted) {
         setCatalog(data);
         setLoadFailure('');
@@ -48,7 +61,7 @@ export function CreatorWorkspace({ ownerId, draft }: { ownerId: string; draft: u
     } catch (problem) {
       if (requestId === catalogRequest.current && !signal?.aborted) throw problem;
     }
-  }, []);
+  }, [ownerId]);
 
   useEffect(() => {
     if (active === 'analytics') return;
@@ -85,7 +98,28 @@ export function CreatorWorkspace({ ownerId, draft }: { ownerId: string; draft: u
       event.currentTarget.querySelector('input')?.focus();
       return;
     }
-    await updateStore(() => api(path + '/settings', { method: 'PATCH', data: { name } }), t('Storefront name saved.'));
+    setBusy(true);
+    setFailure('');
+    setNotice('');
+    try {
+      if (await nameDraft.persist(pendingName ?? name) === 'conflict') return;
+      await api(creatorDraftRequest(path + '/settings', ownerId), { method: 'PATCH', data: { name }, signal: nameDraft.signal() });
+      setCatalog(current => current && { ...current, name });
+      await nameDraft.persist(null);
+      setNameInput(null);
+      setNotice(t('Storefront name saved.'));
+      await load();
+    } catch (problem) {
+      setFailure(errorMessage(problem));
+    } finally { setBusy(false); }
+  }
+
+  async function discardName() {
+    setBusy(true);
+    try {
+      const result = await nameDraft.persist(null);
+      if (result === 'ready' || (result === 'error' && !nameDraft.hasBackup)) setNameInput(null);
+    } finally { setBusy(false); }
   }
 
   async function signOut() {
@@ -173,7 +207,8 @@ export function CreatorWorkspace({ ownerId, draft }: { ownerId: string; draft: u
         </header></section>
       </>}
       <div hidden={active !== 'products'}>
-        <CreatorProducts catalog={catalog} load={load} openPublishing={() => section.open('storefront')} startDraft={startDraft} />
+        <CreatorProducts ownerId={ownerId} active={active === 'products'} catalog={catalog} load={load}
+          openPublishing={() => section.open('storefront')} startDraft={startDraft} />
       </div>
       {openedAppearance && <div hidden={active !== 'appearance'}>
         <WorkspaceHeading title={labels.appearance} description={l('Atur desain dan urutan konten etalase.', 'Customize your storefront design and section order.')} />
@@ -207,15 +242,27 @@ export function CreatorWorkspace({ ownerId, draft }: { ownerId: string; draft: u
               </div>
             </div>
           </section>
-          <form className="aw-card" key={catalog.name} onSubmit={event => void saveSettings(event)}>
+          <form className="aw-card" onSubmit={event => void saveSettings(event)}>
             <header className="aw-card-header"><h2>{t('Storefront settings')}</h2></header>
             <div className="aw-card-body aw-section-stack">
               <label className="aw-field">{t('Storefront name')}
-                <input name="name" defaultValue={catalog.name} required maxLength={100} disabled={busy}
+                <input name="name" value={pendingName ?? catalog.name} required maxLength={100}
+                  disabled={busy || nameDraft.status === 'loading'} onChange={event => {
+                    setNameInput(event.target.value);
+                    void nameDraft.persist(event.target.value);
+                  }}
                   aria-describedby="storefront-name-hint" />
                 <small id="storefront-name-hint">{t('Visitors see this name on your storefront. Your storefront link stays the same.')}</small>
               </label>
-              <div><button type="submit" disabled={busy}>{t('Save name')}</button></div>
+              <CreatorDraftStatus status={nameDraft.status} dirty={pendingName !== null} recovered={nameInput === undefined && nameDraft.initial !== null}
+                retry={pendingName === null ? undefined : () => void nameDraft.persist(pendingName)} />
+              <div className="aw-actions">
+                <button type="submit" disabled={busy || nameDraft.status === 'loading' || nameDraft.status === 'conflict'}>{t('Save name')}</button>
+                {(pendingName !== null || nameDraft.hasBackup) && <button type="button"
+                  disabled={busy || nameDraft.status === 'conflict'} onClick={() => void discardName()}>
+                  {l('Buang perubahan nama', 'Discard name changes')}
+                </button>}
+              </div>
             </div>
           </form>
         </div>

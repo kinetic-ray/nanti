@@ -5,9 +5,34 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { createApp } from '../server/app.js';
 import { connectDatabase } from '../server/database.js';
 import { prismaAccounts, tokenHash } from '../server/prisma-accounts.js';
+import type { Accounts } from '../server/prisma-accounts.js';
 import { prismaWishlists } from '../server/prisma-wishlists.js';
 
 const databaseUrl = testDatabaseUrl;
+
+it('rejects creator requests scoped to a different browser profile', async () => {
+  const userId = randomUUID();
+  const creatorId = randomUUID();
+  const staleCreatorId = randomUUID();
+  const token = randomBytes(32).toString('base64url');
+  const accounts = {
+    session: async () => ({ userId }),
+    creatorCatalog: { profile: async () => ({ id: creatorId }) },
+    creatorDesign: async (_userId: string, expected: string) => expected === creatorId ? { page: null } : null,
+    saveCreatorDesign: async (_userId: string, _design: unknown, expected: string) => expected === creatorId,
+  } as unknown as Accounts;
+  const app = createApp({ repository: {} as ReturnType<typeof prismaWishlists>,
+    consumer: { accounts, providers: {} }, preview: async () => null, secret: 'creator-test', secureCookies: false });
+  const client = request.agent(app).set('X-Nanti-Request', '1').set('Cookie', 'nanti-user=' + token);
+  const design = '/api/account/creator/design';
+  const catalog = '/api/account/creator/catalog';
+  const stale = '?creatorProfileId=' + staleCreatorId;
+  await client.put(catalog + '/products/' + randomUUID() + stale).send({}).expect(403);
+  await client.patch(catalog + '/settings' + stale).send({ name: 'Another creator' }).expect(403);
+  await client.get(design + stale).expect(403);
+  await client.put(design + stale).send({ design: {} }).expect(403);
+  await client.put(design + '?creatorProfileId=' + creatorId).send({ design: {} }).expect(204);
+});
 
 it.skipIf(!databaseUrl)('isolates creator drafts and publishes only eligible catalog products', async () => {
   const db = connectDatabase(databaseUrl!);

@@ -55,12 +55,12 @@ passwords: passwordAccounts(db, newSession, authToken, tokenHash),
         creatorProfile: { select: { id: true, name: true } }, creatorOnboarding: { select: { continuedAt: true } },
       } });
     },
-    async creatorDesign(userId: string) {
-      return db.creatorProfile.findUnique({ where: { userId }, select: { page: { select: { design: true } } } });
+    async creatorDesign(userId: string, profileId?: string) {
+      return db.creatorProfile.findUnique({ where: { userId, id: profileId }, select: { page: { select: { design: true } } } });
     },
-    async saveCreatorDesign(userId: string, design: Prisma.InputJsonValue) {
+    async saveCreatorDesign(userId: string, design: Prisma.InputJsonValue, profileId?: string) {
       return db.$transaction(async tx => {
-        const profile = await tx.creatorProfile.findUnique({ where: { userId }, select: { id: true } });
+        const profile = await tx.creatorProfile.findUnique({ where: { userId, id: profileId }, select: { id: true } });
         if (!profile) return false;
         await tx.creatorPage.createMany({ data: { profileId: profile.id, design }, skipDuplicates: true });
         await tx.creatorPage.update({ where: { profileId: profile.id }, data: { design } });

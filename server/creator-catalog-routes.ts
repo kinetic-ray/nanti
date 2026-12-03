@@ -57,6 +57,9 @@ export function creatorCatalogRoutes(
     if (!current) return res.status(401).json({ error: 'Sign in to continue.' });
     const profile = await repository.profile(current.userId);
     if (!profile) return res.status(403).json({ error: 'Create a Creator profile first.' });
+    if (req.query.creatorProfileId !== undefined && req.query.creatorProfileId !== profile.id) {
+      return res.status(403).json({ error: 'Sign in to continue.' });
+    }
     res.locals.creator = { userId: current.userId, profileId: profile.id };
     next();
   });

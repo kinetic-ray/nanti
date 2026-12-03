@@ -1,11 +1,14 @@
 import { api, errorMessage } from './api.js';
 import { ArrowDown, ArrowUp, Check, ChevronDown, RotateCcw, Sparkles } from 'lucide-react';
 import type { StorefrontProduct } from '../shared/creator-catalog.js';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { CreatorStorefront } from './creator-storefront.js';
 import { applyColorPreset, applyLayoutPreset, presets, validateDesign } from './creator-design.js';
 import type { CreatorDesign, CreatorSection, CreatorTheme, LayoutPreset } from './creator-design.js';
 import { useLocale } from './locale.js';
+import { useCreatorDraft } from './use-creator-draft.js';
+import { CreatorDraftStatus } from './creator-draft-status.js';
+import { creatorDraftRequest } from './creator-drafts.js';
 import './creator-studio.css';
 
 const storageKey = 'nanti.creator.design.draft.v1';
@@ -38,14 +41,26 @@ type StudioTab = typeof steps[number];
 const stepLabels = { id: ['Warna', 'Tata letak', 'Kartu produk', 'Huruf', 'Urutan konten'], en: ['Colors', 'Layout', 'Product cards', 'Typography', 'Sections'] };
 const stepHints = { id: ['Pilih palet warna. Tata letak bisa diatur terpisah.', 'Atur bagian atas dan jumlah kolom.', 'Atur cara produk ditampilkan.', 'Pilih gaya judul.', 'Tentukan urutan isi halaman.'], en: ['Choose a color palette. Layout is set separately.', 'Arrange the main section and columns.', 'Control product presentation.', 'Choose the heading style.', 'Order the page sections.'] };
 
-export function CreatorDesignStudio({ ownerId, draft, catalog, onSaved }: {
+type StudioProps = {
   ownerId: string; draft: unknown; catalog: { name: string; products: StorefrontProduct[] };
   onSaved: (design: CreatorDesign) => void;
+};
+
+export function CreatorDesignStudio(props: StudioProps) {
+  const { language } = useLocale();
+  const backup = useCreatorDraft(props.ownerId, 'appearance');
+  if (backup.status === 'loading') return <p role="status">{language === 'id' ? 'Memeriksa draf…' : 'Checking for a draft…'}</p>;
+  return <AppearanceEditor {...props} backup={backup} />;
+}
+
+function AppearanceEditor({ ownerId, draft, catalog, onSaved, backup }: StudioProps & {
+  backup: ReturnType<typeof useCreatorDraft<'appearance'>>;
 }) {
   const ownedKey = storageKey + '.' + ownerId;
   const { language, t } = useLocale();
   const id = language === 'id';
-  const [design, setDesign] = useState<CreatorDesign>(() => draft === null ? initialDesign(ownedKey) : validateDesign(draft));
+  const [snapshot, setSnapshot] = useState<CreatorDesign>(() => draft === null ? initialDesign(ownedKey) : validateDesign(draft));
+  const [design, setDesign] = useState<CreatorDesign>(() => backup.initial ? validateDesign(backup.initial) : snapshot);
   const [viewport, setViewport] = useState<'desktop' | 'mobile'>(window.matchMedia('(max-width: 40rem)').matches ? 'mobile' : 'desktop');
   const [mode, setMode] = useState<'easy' | 'advanced'>('easy');
   const [tab, setTab] = useState<StudioTab>('theme');
@@ -54,13 +69,18 @@ export function CreatorDesignStudio({ ownerId, draft, catalog, onSaved }: {
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
-  const [snapshot, setSnapshot] = useState(design);
   const [hasSavedDraft, setHasSavedDraft] = useState(draft !== null);
   const [mobilePanel, setMobilePanel] = useState<'edit' | 'preview'>('edit');
   const dialog = useRef<HTMLDialogElement>(null);
   const presetTrigger = useRef<HTMLButtonElement | null>(null);
   const unsaved = JSON.stringify(design) !== JSON.stringify(snapshot);
   const stepIndex = steps.indexOf(tab);
+  const checkpointed = useRef(design);
+  useLayoutEffect(() => {
+    if (checkpointed.current === design) return;
+    checkpointed.current = design;
+    void backup.persist(design);
+  }, [backup.persist, design]);
 
   useEffect(() => {
     if (!unsaved) return;
@@ -82,15 +102,29 @@ export function CreatorDesignStudio({ ownerId, draft, catalog, onSaved }: {
     setNotice('');
     setError('');
     try {
-      await api('/account/creator/design', { method: 'PUT', data: { design } });
+      if (await backup.persist(design) === 'conflict') return;
+      await api(creatorDraftRequest('/account/creator/design', ownerId), { method: 'PUT', data: { design }, signal: backup.signal() });
       setSnapshot(design);
       setHasSavedDraft(true);
       onSaved(design);
+      if (checkpointed.current === design) await backup.persist(null);
       setNotice(id ? 'Draf tampilan disimpan di akunmu. Etalase publik belum berubah.' : 'Design draft saved to your account. Your public storefront has not changed.');
     } catch (failure) {
       setError(errorMessage(failure) === 'Sign in to continue.' ? 'session' : 'save');
     } finally { setSaving(false); }
   };
+  async function undo() {
+    const previous = checkpointed.current;
+    setSaving(true);
+    try {
+      const removed = await backup.persist(null);
+      if (removed === 'conflict' || (removed === 'error' && backup.hasBackup) || checkpointed.current !== previous) return;
+      checkpointed.current = snapshot;
+      setDesign(snapshot);
+      setNotice('');
+      setError('');
+    } finally { setSaving(false); }
+  }
   function downloadDesign() {
     const file = new Blob([JSON.stringify(design, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(file);
@@ -130,10 +164,12 @@ export function CreatorDesignStudio({ ownerId, draft, catalog, onSaved }: {
     <header className="studio-header">
       <div><strong>{id ? 'Tampilan etalase' : 'Storefront appearance'}</strong><p className="studio-draft-status" role="status">{unsaved ? (id ? 'Ada perubahan yang belum disimpan' : 'You have unsaved changes') : hasSavedDraft ? (id ? 'Draf tersimpan di akun · belum diterapkan ke etalase publik' : 'Saved draft · not applied to your public storefront') : (id ? 'Tampilan awal · belum disimpan' : 'Default design · not saved')}</p></div>
       <div className="studio-header-actions">
-        {unsaved && <button type="button" onClick={() => { setDesign(snapshot); setNotice(''); setError(''); }}><RotateCcw size={16} aria-hidden="true" />{id ? 'Urungkan' : 'Undo'}</button>}
-        <button className="aw-primary" type="button" onClick={persist} disabled={saving}>{saving ? (id ? 'Menyimpan…' : 'Saving…') : (id ? 'Simpan draf' : 'Save draft')}</button>
+        {(unsaved || backup.hasBackup) && <button type="button" disabled={saving || backup.status === 'conflict'} onClick={() => void undo()}><RotateCcw size={16} aria-hidden="true" />{id ? 'Urungkan' : 'Undo'}</button>}
+        <button className="aw-primary" type="button" onClick={persist} disabled={saving || backup.status === 'conflict'}>{saving ? (id ? 'Menyimpan…' : 'Saving…') : (id ? 'Simpan draf' : 'Save draft')}</button>
       </div>
     </header>
+    <CreatorDraftStatus status={backup.status} dirty={unsaved} recovered={Boolean(backup.initial)}
+      retry={unsaved ? () => void backup.persist(design) : undefined} />
     {(notice || error) && <div className="studio-save-feedback">
       {notice && <p role="status">{notice}</p>}
       {error && <p role="alert">{error === 'session'
