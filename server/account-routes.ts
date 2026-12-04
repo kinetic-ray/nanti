@@ -123,7 +123,7 @@ export function accountRoutes(accounts: Accounts, providers: OAuthProviders, sec
     const configured = providers[provider];
     const incoming = callbackInput.safeParse(provider === 'apple' ? req.body : req.query);
     const browser = token.safeParse(req.cookies[attemptCookie(provider)]);
-    let destination: string = '/';
+    let destination: string = '/app';
     const finish = (status: string) => {
       const query = new URLSearchParams({ auth: status });
       res.redirect(303, `${destination}${destination.includes('?') ? '&' : '?'}${query}`);

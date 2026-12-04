@@ -114,7 +114,7 @@ export function PasswordForm({ delivery, signedIn, creator, busy, setPasswordBus
       if (mode === 'login') {
         location.replace(creator ? '/creator?onboard=1&auth=signed-in' :
           returnToFinancialProfile ? '/account/financial-profile?auth=signed-in' :
-            returnToAccountAfterSignIn ? '/account?auth=signed-in' : '/?auth=signed-in');
+            returnToAccountAfterSignIn ? '/account?auth=signed-in' : '/app?auth=signed-in');
         return;
       }
       if (mode === 'change' || mode === 'changeEmail') {

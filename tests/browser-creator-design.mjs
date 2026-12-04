@@ -82,9 +82,14 @@ try {
           viewport: innerWidth,
           document: document.documentElement.scrollWidth,
           preview: document.querySelector('.studio-preview-frame')?.getBoundingClientRect().width ?? 0,
+          canvas: document.querySelector('.studio-preview-scroll')?.getBoundingClientRect().width ?? 0,
+          site: document.querySelector('.studio-preview-frame .creator-website')?.getBoundingClientRect().width ?? 0,
         }));
         assert.ok(measurements.document <= width, `${layout} / ${color} overflows at ${width}px: ${JSON.stringify(measurements)}`);
-        assert.ok(measurements.preview > 0 && measurements.preview <= width, `${layout} / ${color} preview overflows at ${width}px`);
+        assert.ok(measurements.canvas > 0 && measurements.canvas <= width, `${layout} / ${color} preview canvas overflows at ${width}px`);
+        assert.ok(measurements.preview >= (measurements.canvas >= 768 ? 768 : 1024) &&
+          measurements.site >= (measurements.canvas >= 768 ? 764 : 1020),
+          `${layout} / ${color} desktop preview collapsed at ${width}px: ${JSON.stringify(measurements)}`);
         if (screenshots && [390, 1440].includes(width)) {
           await page.screenshot({ path: join(screenshots, `after-${preset}-${theme}-${width}.png`), fullPage: true });
         }

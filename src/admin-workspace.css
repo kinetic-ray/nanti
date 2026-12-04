@@ -9,8 +9,14 @@
   --aw-accent: var(--nanti-color-accent-surface);
   --aw-focus: var(--nanti-color-focus);
   --aw-danger: var(--nanti-color-danger);
-  --aw-radius: 8px;
-  --aw-shadow: 0 1px 2px #30214e0a;
+  --aw-space-1: .25rem;
+  --aw-space-2: .5rem;
+  --aw-space-3: .75rem;
+  --aw-space-4: 1rem;
+  --aw-space-5: 1.5rem;
+  --aw-control-height: 2.75rem;
+  --aw-radius: .625rem;
+  --aw-shadow: 0 6px 24px #30214e0a;
   font-family: 'Plus Jakarta Sans', Aptos, 'Segoe UI', system-ui, sans-serif;
   font-size: .875rem;
   line-height: 1.5;
@@ -29,8 +35,8 @@
   align-items: center;
   justify-content: center;
   gap: .5rem;
-  min-height: 2.5rem;
-  padding: .5rem .75rem;
+  min-height: var(--aw-control-height);
+  padding: .5rem .875rem;
   border: 1px solid var(--aw-divider);
   border-radius: 6px;
   color: var(--aw-ink);
@@ -244,10 +250,10 @@
 .aw-table-actions { display: flex; gap: .25rem; }
 .aw-table-actions button.aw-icon-button { border-color: transparent; }
 .aw-table-actions button.aw-delete { color: var(--aw-danger); }
-.aw-fields, .aw-filter-row { display: grid; gap: .875rem; }
+.aw-fields, .aw-filter-row { display: grid; gap: var(--aw-space-4); }
 .aw-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .aw-filter-row { grid-template-columns: minmax(12rem, 1.5fr) repeat(3, minmax(7rem, 1fr)); padding: 1rem; }
-.aw-field { display: grid; align-content: start; gap: .375rem; }
+.aw-field { display: grid; align-content: start; gap: var(--aw-space-2); }
 .aw-field > label, label.aw-field { font-weight: 700; }
 .aw-field small, .aw-field p { font-weight: 500; }
 .aw-full { grid-column: 1 / -1; }

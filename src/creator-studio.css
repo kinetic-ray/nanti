@@ -58,11 +58,19 @@
 .studio-section-list li { display: flex; align-items: center; gap: .25rem; border: 1px solid var(--studio-line); padding: .375rem; border-radius: 6px; }
 .studio-section-list li span { flex: 1; }
 .studio-panel-footer { border-top: 1px solid var(--studio-line); justify-content: start; }
-.studio-preview-area { background: var(--aw-canvas); padding: .75rem; min-width: 0; }
+.studio-preview-area { background: var(--aw-canvas); padding: .75rem; min-width: 0; container: studio-preview / inline-size; }
 .studio-preview-toolbar { margin-bottom: .75rem; padding: 0 0 .75rem; }
 .studio-viewports { display: flex; gap: .375rem; }
 .studio-viewports button { min-width: 5.5rem; min-height: 2.75rem; }
 .studio-preview-frame { margin: auto; max-width: 100%; border: 1px solid var(--studio-line); border-radius: 6px; overflow: auto; overflow-anchor: none; background: white; }
+.studio-preview-scroll { max-width: 100%; overflow-x: auto; overscroll-behavior-inline: contain; }
+.studio-preview-scroll:focus-visible { outline: 3px solid var(--nanti-color-focus, #275db4); outline-offset: -3px; }
+.studio-preview-pan-hint { margin: 0 0 .5rem; color: var(--studio-muted); font-size: .8125rem; }
+.studio-preview-desktop { width: 64rem; max-width: none; }
+@container studio-preview (min-width: 48rem) {
+  .studio-preview-desktop { width: 100%; }
+  .studio-preview-pan-hint { display: none; }
+}
 .studio-preview-mobile { width: min(390px, 100%); height: 43rem; }
 .studio-preview-mobile .storefront-featured { display: block; }
 .studio-preview-mobile .storefront-profile { display: grid; grid-template-columns: 4rem minmax(0, 1fr); align-items: start; }
@@ -217,10 +225,10 @@
   .studio-mobile-switch { padding: .625rem .75rem; }
   .studio-mobile-switch button { flex: 1; }
   .studio-preview-toolbar { align-items: flex-start; flex-direction: column; }
-  .studio-preview-frame { width: min(390px,100%); }
-  .studio-preview-frame .storefront-header { width: calc(100% - 28px); }
-  .studio-preview-frame .storefront-main { width: calc(100% - 28px); }
-  .studio-preview-frame .storefront-footer { width: calc(100% - 28px); }
+  .studio-preview-mobile { width: min(390px,100%); }
+  .studio-preview-mobile .storefront-header { width: calc(100% - 28px); }
+  .studio-preview-mobile .storefront-main { width: calc(100% - 28px); }
+  .studio-preview-mobile .storefront-footer { width: calc(100% - 28px); }
   .studio-panel-footer { flex-wrap: wrap; }
   .studio-panel-footer button { flex: 1 1 auto; }
 }

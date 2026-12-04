@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { CircleHelp, Handshake, Image, Link, ListOrdered, Package, Play, Text, UserRound } from 'lucide-react';
 import { aboutBlocksSchema, maxAboutBlocks, newAboutBlock } from '../shared/creator-blocks.js';
@@ -44,26 +44,36 @@ async function editorSnapshot(saved: SavedCreatorContent): Promise<EditorSnapsho
 type Action = 'up' | 'down' | 'duplicate' | 'visibility' | 'remove';
 type Translate = (id: string, en: string) => string;
 
-const AboutBlockCard = memo(function AboutBlockCard({ block, index, total, removalCount, attempted, products, l, update, manage }: {
-  block: AboutBlock; index: number; total: number; removalCount: number; attempted: boolean;
+const AboutBlockCard = memo(function AboutBlockCard({ block, index, total, removalCount, attempted, reveal, products, l, update, manage }: {
+  block: AboutBlock; index: number; total: number; removalCount: number; attempted: boolean; reveal: number;
   products: CreatorCatalog['products']; l: Translate; update: (block: AboutBlock) => void; manage: (id: string, action: Action) => void;
 }) {
   const [Icon, idName, enName] = library[block.type];
   const title = l(idName, enName);
-  return <section className="aw-card about-block" aria-labelledby={block.id + '-heading'}>
-    <header className="aw-card-header"><h3 id={block.id + '-heading'}><Icon aria-hidden="true" size={20} /> {title}</h3>
+  const [expanded, setExpanded] = useState(index === total - 1);
+  useLayoutEffect(() => { if (reveal) setExpanded(true); }, [reveal]);
+  const summary = block.type === 'story' && 'text' in block ? block.text :
+    block.type === 'introduction' && 'text' in block ? block.text : title;
+  return <section className="aw-card about-block" aria-labelledby={block.id + '-heading'} data-expanded={expanded}>
+    <header className="aw-card-header"><div className="about-block-heading"><h3 id={block.id + '-heading'}><button type="button" className="about-block-toggle" aria-expanded={expanded}
+      aria-controls={block.id + '-body'} onClick={() => setExpanded(value => !value)}><Icon aria-hidden="true" size={20} /> {title}
+    </button></h3><small>{summary || l('Belum diisi', 'Not filled in')}</small></div>
       {block.hidden && <span className="aw-badge">{l('Disembunyikan', 'Hidden')}</span>}
     </header>
-    <div className="aw-card-body about-block-body">
-      <CreatorAboutFields block={block} products={products} update={update} attempted={attempted} l={l} />
+    {expanded && <div id={block.id + '-body'} className="aw-card-body about-block-body">
+      <CreatorAboutFields block={block} products={products} update={update} attempted={attempted} reveal={reveal} l={l} />
       <div className="aw-actions about-block-actions">
         <button type="button" disabled={index === 0} onClick={() => manage(block.id, 'up')}>{l('Naikkan blok', 'Move block up')}</button>
         <button type="button" disabled={index === total - 1} onClick={() => manage(block.id, 'down')}>{l('Turunkan blok', 'Move block down')}</button>
-        <button type="button" disabled={total >= maxAboutBlocks} onClick={() => manage(block.id, 'duplicate')}>{l('Duplikat', 'Duplicate')}</button>
         <button type="button" onClick={() => manage(block.id, 'visibility')}>{block.hidden ? l('Tampilkan', 'Show block') : l('Sembunyikan', 'Hide block')}</button>
-        <button type="button" disabled={removalCount >= maxAboutBlocks} onClick={() => manage(block.id, 'remove')}>{l('Hapus blok', 'Remove block')}</button>
+        <details className="about-block-more"><summary>{l('Aksi lainnya', 'More actions')}</summary>
+          <div className="about-block-more-items">
+            <button type="button" disabled={total >= maxAboutBlocks} onClick={() => manage(block.id, 'duplicate')}>{l('Duplikat', 'Duplicate')}</button>
+            <button type="button" disabled={removalCount >= maxAboutBlocks} onClick={() => manage(block.id, 'remove')}>{l('Hapus blok', 'Remove block')}</button>
+          </div>
+        </details>
       </div>
-    </div>
+    </div>}
   </section>;
 });
 
@@ -80,6 +90,7 @@ export function CreatorAboutEditor({ ownerId, active, catalog, design, onSaved, 
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(false);
   const [attempted, setAttempted] = useState(false);
+  const [revealBlock, setRevealBlock] = useState<{ id: string; revision: number }>();
   const [feedback, setFeedback] = useState<'load' | 'save' | 'saved' | 'invalid' | 'oversize' | 'backup' | 'discard'>();
   const [preview, setPreview] = useState(false);
   const [phone, setPhone] = useState(false);
@@ -143,6 +154,10 @@ export function CreatorAboutEditor({ ownerId, active, catalog, design, onSaved, 
     requestAnimationFrame(() => document.getElementById(elementId)?.focus({ preventScroll }));
   }
 
+  function reveal(id: string) {
+    setRevealBlock(current => ({ id, revision: (current?.revision ?? 0) + 1 }));
+  }
+
   const manage = useCallback((id: string, action: Action) => {
     const current = latest.current;
     if (!current) return;
@@ -154,6 +169,7 @@ export function CreatorAboutEditor({ ownerId, active, catalog, design, onSaved, 
       const duplicate = { ...block, id: crypto.randomUUID() };
       blocks.splice(index + 1, 0, duplicate);
       apply({ ...current, blocks });
+      reveal(duplicate.id);
       focus(duplicate.id + '-title', true);
     } else if (action === 'visibility') {
       update({ ...block, hidden: !block.hidden });
@@ -177,7 +193,10 @@ export function CreatorAboutEditor({ ownerId, active, catalog, design, onSaved, 
       const block = typeof issue[0] === 'number' ? draft.blocks[issue[0]] : undefined;
       setPreview(false);
       setFeedback('invalid');
-      if (block) focus(block.id + '-' + issue.slice(1).join('-'));
+      if (block) {
+        reveal(block.id);
+        focus(block.id + '-' + issue.slice(1).join('-'));
+      }
       return;
     }
     setBusy(true);
@@ -297,6 +316,7 @@ export function CreatorAboutEditor({ ownerId, active, catalog, design, onSaved, 
         {!draft.blocks.length && <p>{l('Tambahkan blok untuk mulai menyusun halamanmu.', 'Add a block to start building your page.')}</p>}
         {draft.blocks.map((block, index) => <AboutBlockCard key={block.id} block={block} index={index}
           total={draft.blocks.length} removalCount={draft.removed.length} attempted={attempted}
+          reveal={revealBlock?.id === block.id ? revealBlock.revision : 0}
           products={catalog.products} l={l} update={update} manage={manage} />)}
         {draft.removed.length > 0 && <div><button type="button" id="about-undo" disabled={draft.blocks.length >= maxAboutBlocks} onClick={() => {
           const removed = draft.removed.at(-1);
@@ -304,6 +324,7 @@ export function CreatorAboutEditor({ ownerId, active, catalog, design, onSaved, 
           const blocks = [...draft.blocks];
           blocks.splice(removed.index, 0, removed.block);
           apply({ ...draft, blocks, removed: draft.removed.slice(0, -1) });
+          reveal(removed.block.id);
           focus(removed.block.id + '-title', true);
         }}>{l('Urungkan penghapusan', 'Undo removal')}</button></div>}
       </fieldset>

@@ -176,7 +176,7 @@ function AccountContent({ status, notice, close, update, section, signOut, page 
   }
   async function transition(path: string, method: string, next: AuthNotice) {
     await api(path, { method, data: { confirm: true } });
-    location.replace(`/?auth=${next}`);
+    location.replace(`/app?auth=${next}`);
   }
   function profile(event: FormEvent) {
     event.preventDefault();

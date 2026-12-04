@@ -674,7 +674,7 @@ export function createApp({ repository, intelligence, prices, recommendationsDb,
   app.use('/api', api);
 
   if (webRoot) {
-    app.get(['/admin', '/account', '/account/financial-profile', '/creator', '/creator/studio', '/creator/demo', creatorWebsitePattern], (_req, res) => {
+    app.get(['/app', '/share', '/admin', '/account', '/account/financial-profile', '/creator', '/creator/studio', '/creator/demo', creatorWebsitePattern], (_req, res) => {
       res.set('Cache-Control', 'no-store').sendFile('index.html', { root: webRoot });
     });
     app.use(express.static(webRoot, { dotfiles: 'deny' }));

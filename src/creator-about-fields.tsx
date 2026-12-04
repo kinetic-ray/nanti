@@ -1,4 +1,4 @@
-import { memo, useState } from 'react';
+import { memo, useLayoutEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { aboutBlockSchema } from '../shared/creator-blocks.js';
 import type { AboutBlock } from '../shared/creator-blocks.js';
@@ -18,35 +18,67 @@ export function moveAboutItem<T>(items: readonly T[], index: number, step: numbe
   return result;
 }
 
-function Rows<T extends Row>({ label, items, add, limit, update, render, l }: {
+function Rows<T extends Row>({ label, items, add, limit, update, render, summary, invalid, blockId, fieldName, firstField, reveal, l }: {
   label: string; items: T[]; add: () => T; limit: number; update: (items: T[]) => void;
-  render: (item: T, set: (item: T) => void, index: number) => ReactNode; l: Translate;
+  render: (item: T, set: (item: T) => void, index: number) => ReactNode;
+  summary: (item: T) => string; invalid: (index: number) => boolean;
+  blockId: string; fieldName: string; firstField: string; reveal: number; l: Translate;
 }) {
   const [removed, setRemoved] = useState<{ item: T; index: number }>();
+  const [expandedId, setExpandedId] = useState<string | null>(() => items.at(-1)?.id ?? null);
+  useLayoutEffect(() => {
+    if (!reveal) return;
+    const first = items.find((_, index) => invalid(index));
+    if (first) setExpandedId(first.id);
+  }, [reveal]);
+  const focus = (id: string) => requestAnimationFrame(() => document.getElementById(id)?.focus({ preventScroll: true }));
+  const fieldId = (index: number) => `${blockId}-${fieldName}-${index}-${firstField}`;
+  const undoId = `${blockId}-${fieldName}-undo`;
   return <div className="about-rows">
-    {items.map((item, index) => <fieldset className="about-row" key={item.id}>
+    {items.map((item, index) => <fieldset className="about-row" key={item.id} data-expanded={expandedId === item.id}>
       <legend>{label} {index + 1}</legend>
-      {render(item, next => update(items.map(existing => existing.id === item.id ? next : existing)), index)}
-      <div className="aw-actions">
-        <button type="button" disabled={index === 0} onClick={() => update(moveAboutItem(items, index, -1))}>{l('Naik', 'Move up')}</button>
-        <button type="button" disabled={index === items.length - 1} onClick={() => update(moveAboutItem(items, index, 1))}>{l('Turun', 'Move down')}</button>
-        <button type="button" onClick={() => { setRemoved({ item, index }); update(items.filter(value => value.id !== item.id)); }}>{l('Hapus item', 'Remove item')}</button>
-      </div>
+      <button type="button" className="about-row-toggle" id={`${blockId}-${item.id}-toggle`}
+        aria-expanded={expandedId === item.id} aria-controls={`${blockId}-${item.id}-body`}
+        onClick={() => setExpandedId(current => current === item.id ? null : item.id)}>
+        <span>{summary(item).trim() || l('Belum diisi', 'Not filled in')}</span>
+        {invalid(index) && <small className="aw-error">{l('Periksa item ini', 'Check this item')}</small>}
+      </button>
+      {expandedId === item.id && <div id={`${blockId}-${item.id}-body`} className="about-row-body">
+        {render(item, next => update(items.map(existing => existing.id === item.id ? next : existing)), index)}
+        <div className="aw-actions">
+          <button type="button" disabled={index === 0} onClick={() => {
+            update(moveAboutItem(items, index, -1)); focus(`${blockId}-${item.id}-toggle`);
+          }}>{l('Naik', 'Move up')}</button>
+          <button type="button" disabled={index === items.length - 1} onClick={() => {
+            update(moveAboutItem(items, index, 1)); focus(`${blockId}-${item.id}-toggle`);
+          }}>{l('Turun', 'Move down')}</button>
+          <button type="button" onClick={() => {
+            setRemoved({ item, index }); update(items.filter(value => value.id !== item.id));
+            setExpandedId(items[index + 1]?.id ?? items[index - 1]?.id ?? null);
+            focus(undoId);
+          }}>{l('Hapus item', 'Remove item')}</button>
+        </div>
+      </div>}
     </fieldset>)}
     <div className="aw-actions">
-      <button type="button" disabled={items.length >= limit} onClick={() => update([...items, add()])}>{l('Tambah', 'Add')} {label.toLowerCase()}</button>
-      {removed && <button type="button" disabled={items.length >= limit} onClick={() => {
+      <button type="button" disabled={items.length >= limit} onClick={() => {
+        const next = add(); setExpandedId(next.id); update([...items, next]); focus(fieldId(items.length));
+      }}>{l('Tambah', 'Add')} {label.toLowerCase()}</button>
+      <small className="about-row-count">{items.length} / {limit}</small>
+      {removed && <button type="button" id={undoId} disabled={items.length >= limit} onClick={() => {
         const next = [...items];
         next.splice(removed.index, 0, removed.item);
         update(next);
+        setExpandedId(removed.item.id);
+        focus(fieldId(removed.index));
         setRemoved(undefined);
       }}>{l('Urungkan hapus item', 'Undo item removal')}</button>}
     </div>
   </div>;
 }
 
-export const CreatorAboutFields = memo(function CreatorAboutFields({ block, products, update, attempted, l }: {
-  block: AboutBlock; products: CatalogProduct[]; update: (block: AboutBlock) => void; attempted: boolean; l: Translate;
+export const CreatorAboutFields = memo(function CreatorAboutFields({ block, products, update, attempted, reveal, l }: {
+  block: AboutBlock; products: CatalogProduct[]; update: (block: AboutBlock) => void; attempted: boolean; reveal: number; l: Translate;
 }) {
   const [visited, setVisited] = useState<ReadonlySet<string>>(() => new Set());
   const parsed = aboutBlockSchema.safeParse(block);
@@ -101,9 +133,15 @@ export const CreatorAboutFields = memo(function CreatorAboutFields({ block, prod
       <div><button type="button" onClick={() => update({ ...block, image: null })}>{l('Hapus foto', 'Remove photo')}</button></div>
     </> : <div><button type="button" onClick={() => update({ ...block, image: newImage() })}>{l('Tambah foto', 'Add photo')}</button></div>)}
     {block.type === 'gallery' && <Rows label={l('Foto', 'Photo')} items={block.images} limit={12} l={l}
+      blockId={block.id} fieldName="images" firstField="src" reveal={reveal}
+      summary={image => image.alt || image.src}
+      invalid={index => attempted && !parsed.success && parsed.error.issues.some(issue => issue.path[0] === 'images' && issue.path[1] === index)}
       add={newImage} update={images => update({ ...block, images })}
       render={(image, set, index) => imageFields(image, set, 'images-' + index)} />}
     {block.type === 'links' && <Rows label={l('Tautan', 'Link')} items={block.links} limit={12} l={l}
+      blockId={block.id} fieldName="links" firstField="label" reveal={reveal}
+      summary={link => link.label || link.url}
+      invalid={index => attempted && !parsed.success && parsed.error.issues.some(issue => issue.path[0] === 'links' && issue.path[1] === index)}
       add={newLink} update={links => update({ ...block, links })}
       render={(link, set, index) => linkFields(link, set, 'links-' + index)} />}
     {block.type === 'collaboration' && (block.contact ? <>
@@ -111,6 +149,9 @@ export const CreatorAboutFields = memo(function CreatorAboutFields({ block, prod
       <div><button type="button" onClick={() => update({ ...block, contact: null })}>{l('Hapus kontak', 'Remove contact')}</button></div>
     </> : <div><button type="button" onClick={() => update({ ...block, contact: newLink() })}>{l('Tambah kontak', 'Add contact')}</button></div>)}
     {block.type === 'timeline' && <Rows label={l('Pencapaian', 'Milestone')} items={block.entries} limit={20} l={l}
+      blockId={block.id} fieldName="entries" firstField="label" reveal={reveal}
+      summary={entry => entry.label || entry.text}
+      invalid={index => attempted && !parsed.success && parsed.error.issues.some(issue => issue.path[0] === 'entries' && issue.path[1] === index)}
       add={() => ({ id: crypto.randomUUID(), label: '', text: '' })} update={entries => update({ ...block, entries })}
       render={(entry, set, i) => <>
         {field({ name: 'entries-' + i + '-label', label: l('Label atau tanggal', 'Label or date'), value: entry.label, limit: 100,
@@ -119,6 +160,9 @@ export const CreatorAboutFields = memo(function CreatorAboutFields({ block, prod
           multiline: true, set: text => set({ ...entry, text }) })}
       </>} />}
     {block.type === 'faq' && <Rows label={l('Pertanyaan', 'Question')} items={block.entries} limit={20} l={l}
+      blockId={block.id} fieldName="entries" firstField="question" reveal={reveal}
+      summary={entry => entry.question || entry.answer}
+      invalid={index => attempted && !parsed.success && parsed.error.issues.some(issue => issue.path[0] === 'entries' && issue.path[1] === index)}
       add={() => ({ id: crypto.randomUUID(), question: '', answer: '' })} update={entries => update({ ...block, entries })}
       render={(entry, set, i) => <>
         {field({ name: 'entries-' + i + '-question', label: l('Pertanyaan', 'Question'), value: entry.question, limit: 200,

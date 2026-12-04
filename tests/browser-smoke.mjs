@@ -78,7 +78,7 @@ async function editLamp() {
 }
 try {
   await page.addInitScript({ path: axePath });
-  await page.goto('/');
+  await page.goto('/app');
   await step('Indonesian default, Phase 1 CRUD, exact Indonesian currency', async () => {
     assert.equal(await page.locator('html').getAttribute('lang'), 'id');
     await button(page, 'Buat wishlist').click();

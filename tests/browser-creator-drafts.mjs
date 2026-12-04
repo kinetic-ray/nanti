@@ -158,7 +158,7 @@ try {
   const backupNotice = currentPage => currentPage.getByText('Draft backed up on this device.', { exact: true })
     .and(currentPage.locator(':visible'));
   const backedUp = () => backupNotice(page).waitFor();
-  const storedDraftValue = (key, field, expected) => page.waitForFunction(async ([owner, kind, property, value]) => {
+  const storedDraftValue = (key, field) => page.evaluate(async ([owner, kind, property]) => {
     const opening = indexedDB.open('nanti-creator-drafts', 1);
     const record = await new Promise((resolve, reject) => {
       opening.onerror = () => reject(opening.error);
@@ -169,8 +169,34 @@ try {
         request.onsuccess = () => { db.close(); resolve(request.result); };
       };
     });
-    return record?.value?.[property] === value ? record.value[property] : false;
-  }, [key.owner, key.kind, field, expected], { polling: 100 }).then(async handle => { try { return await handle.jsonValue(); } finally { await handle.dispose(); } });
+    return record?.value?.[property];
+  }, [key.owner, key.kind, field]);
+  const holdDraftWrites = () => page.evaluate(async () => {
+    const opening = indexedDB.open('nanti-creator-drafts', 1);
+    const db = await new Promise((resolve, reject) => {
+      opening.onerror = () => reject(opening.error);
+      opening.onsuccess = () => resolve(opening.result);
+    });
+    let held = true;
+    window.releaseDraftWrites = () => { held = false; };
+    await new Promise((resolve, reject) => {
+      const transaction = db.transaction('drafts', 'readwrite');
+      const store = transaction.objectStore('drafts');
+      let armed = false;
+      transaction.onabort = () => reject(transaction.error);
+      transaction.oncomplete = () => db.close();
+      const keepOpen = () => {
+        const request = store.get(['test-write-gate', 'name']);
+        request.onerror = () => reject(request.error);
+        request.onsuccess = () => {
+          if (!held) return;
+          keepOpen();
+          if (!armed) { armed = true; resolve(); }
+        };
+      };
+      keepOpen();
+    });
+  });
   const waitForInput = (input, value) => page.waitForFunction(([selector, expected]) =>
     document.querySelector(selector)?.value === expected, [input, value]);
 
@@ -348,11 +374,17 @@ try {
 
   await page.goto(entry + 'products');
   await button('Add product').click();
+  await page.locator('#catalog-product-name').fill('Initial product draft');
+  await backedUp();
+  await holdDraftWrites();
   await page.locator('#catalog-url').fill('https://draft-user:draft-password@example.com/product?affiliate=ok');
   await page.locator('#catalog-product-name').fill('Keep the title');
-  const storedUrl = await storedDraftValue({ owner: creator, kind: 'product:create' }, 'url', 'https://example.com/product?affiliate=ok');
+  await page.getByText('Backing up on this device…', { exact: true }).waitFor();
+  assert.equal(await backupNotice(page).count(), 0, 'An older backup must not acknowledge newer input');
+  await page.evaluate(() => window.releaseDraftWrites());
   await backedUp();
-  assert.equal(storedUrl, 'https://example.com/product?affiliate=ok');
+  assert.equal(await storedDraftValue({ owner: creator, kind: 'product:create' }, 'url'),
+    'https://example.com/product?affiliate=ok');
 
   await page.locator('#catalog-photo').setInputFiles({
     name: 'invalid.png', mimeType: 'image/png', buffer: Buffer.from('photo bytes unavailable'),

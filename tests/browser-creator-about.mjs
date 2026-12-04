@@ -80,6 +80,11 @@ try {
     await namedBlock(name).waitFor();
   };
   const headingField = root => root.getByLabel('Heading (optional)', { exact: true });
+  const expand = async root => {
+    const toggle = root.locator('.about-block-toggle');
+    if (await toggle.getAttribute('aria-expanded') === 'false') await toggle.click();
+    assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
+  };
   const backedUp = () => page.getByText('Draft backed up on this device.', { exact: true }).waitFor();
   const capture = async (target, filename) => {
     await target.locator('.cw-about-photo img').evaluateAll(images => Promise.all(images.filter(image => image.checkVisibility()).map(image => {
@@ -100,6 +105,7 @@ try {
   await story.getByLabel('Story text').fill('First paragraph.\n\nSecond paragraph.');
   await button(story, 'Move block up').press('Enter');
   assert.equal(await page.locator('.about-block h3').first().textContent(), ' Story');
+  await story.locator('.about-block-more summary').press('Enter');
   await button(story, 'Duplicate').click();
   const copy = namedBlock('Story', 1);
   assert.notEqual(await headingField(story).getAttribute('id'), await headingField(copy).getAttribute('id'));
@@ -107,6 +113,7 @@ try {
   await button(copy, 'Hide block').click();
   await button(copy, 'Show block').click();
   await button(copy, 'Hide block').click();
+  await copy.locator('.about-block-more summary').press('Enter');
   await button(copy, 'Remove block').click();
   await backedUp();
   await page.goto('/creator/studio');
@@ -120,8 +127,8 @@ try {
   await headingField(gallery).fill('On the desk');
   for (let index = 0; index < 2; index++) {
     await button(gallery, 'Add photo').click();
-    await gallery.getByLabel('Photo address').nth(index).fill(fixtureImage + index);
-    await gallery.getByLabel('Image description').nth(index).fill('Desk photo ' + (index + 1));
+    await gallery.getByLabel('Photo address').fill(fixtureImage + index);
+    await gallery.getByLabel('Image description').fill('Desk photo ' + (index + 1));
   }
   await add('FAQ');
   const faq = namedBlock('FAQ');
@@ -174,6 +181,7 @@ try {
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Studio overflow at ' + width);
   }
   await page.setViewportSize({ width: 390, height: 860 });
+  await expand(intro);
   assert.ok(await intro.getByLabel('Introduction text').evaluate(field => parseFloat(getComputedStyle(field).fontSize) >= 16));
   assert.ok(await button(page, 'Save changes').evaluate(control => control.getBoundingClientRect().height >= 44));
   const audit = async (target, selector) => {
@@ -191,6 +199,7 @@ try {
   await page.getByText(/The save could not be confirmed/u).waitFor();
   await page.unroute(route);
   await page.reload();
+  await expand(intro);
   assert.equal(await intro.getByLabel('Introduction text').inputValue(), 'Useful things.\n\nA more thoughtful home.');
   await button(page, 'Save changes').click();
   await page.getByText('Changes saved. Publish them from Storefront.').waitFor();
@@ -236,6 +245,7 @@ try {
   }
 
   await page.goto(aboutStudio);
+  await expand(intro);
   await intro.getByLabel('Introduction text').fill('Local introduction edit');
   await backedUp();
   let serverContent = await (await page.request.get(contentApi)).json();
@@ -256,11 +266,42 @@ try {
   } })).status(), 200);
   await page.reload();
   await button(page, 'Use my draft').waitFor();
+  await expand(intro);
   assert.equal(await intro.getByLabel('Introduction text').inputValue(), 'Another local edit');
   assert.equal(await button(page, 'Save changes').isDisabled(), true);
   await page.getByText('Review the saved version', { exact: true }).click();
   await page.getByText('A newer About Me edit', { exact: true }).waitFor();
   await button(page, 'Use my draft').click();
+  await button(page, 'Save changes').click();
+  await page.getByText('Changes saved. Publish them from Storefront.').waitFor();
+  await button(page, 'Add block').click();
+  await button(page.getByRole('dialog', { name: 'Choose a block' }), 'Gallery').click();
+  const denseGallery = namedBlock('Gallery', 1);
+  await denseGallery.waitFor();
+  await headingField(denseGallery).fill('A larger photo set');
+  for (let index = 0; index < 12; index++) {
+    await button(denseGallery, 'Add photo').click();
+    await page.waitForFunction(position => document.activeElement?.id.endsWith(`-images-${position}-src`), index);
+    await denseGallery.getByLabel('Photo address').fill(fixtureImage + index % 2);
+    await denseGallery.getByLabel('Image description').fill('Photo ' + (index + 1));
+    if ([1, 5, 10, 12].includes(index + 1)) {
+      assert.equal(await denseGallery.locator('.about-row').count(), index + 1);
+      assert.equal(await denseGallery.locator('.about-row[data-expanded="true"]').count(), 1);
+    }
+  }
+  assert.equal(await button(denseGallery, 'Add photo').isDisabled(), true);
+  await button(denseGallery, 'Remove item').click();
+  assert.equal(await denseGallery.locator('.about-row').count(), 11);
+  await button(denseGallery, 'Undo item removal').click();
+  assert.equal(await denseGallery.locator('.about-row').count(), 12);
+  assert.equal(await denseGallery.getByLabel('Image description').inputValue(), 'Photo 12');
+  await denseGallery.locator('.about-row-toggle').first().click();
+  await denseGallery.getByLabel('Image description').fill('');
+  await denseGallery.locator('.about-row-toggle').first().click();
+  await button(page, 'Save changes').click();
+  await page.getByText('Check the highlighted fields before saving.').waitFor();
+  assert.ok(await denseGallery.getByLabel('Image description').evaluate(field => field === document.activeElement));
+  await denseGallery.getByLabel('Image description').fill('Photo 1');
   await button(page, 'Save changes').click();
   await page.getByText('Changes saved. Publish them from Storefront.').waitFor();
   assert.deepEqual(errors, []);

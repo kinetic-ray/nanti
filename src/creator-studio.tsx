@@ -258,10 +258,16 @@ function AppearanceEditor({ ownerId, draft, catalog, contentRevision, onSaved, b
             onClick={() => setPreviewPage(page)}>{(id ? { home: 'Beranda', about: 'Tentang Saya', shop: 'Etalase' }
               : { home: 'Home', about: 'About Me', shop: 'Shop' })[page]}</button>)}
         </div>
-        <div className={'studio-preview-frame studio-preview-' + viewport}>
-          <CreatorWebsitePreview key={previewPage} initialPage={previewPage} mobile={viewport === 'mobile'} site={{
-            ...content, ...catalog, design, collections: creatorPreviewCollections(catalog.collections, catalog.products),
-          }} />
+        {viewport === 'desktop' && <p className="studio-preview-pan-hint">{id
+          ? 'Geser pratinjau ke samping untuk melihat seluruh tampilan komputer.'
+          : 'Scroll sideways to inspect the full desktop layout.'}</p>}
+        <div className="studio-preview-scroll" role="region" tabIndex={viewport === 'desktop' ? 0 : undefined}
+          aria-label={id ? 'Kanvas pratinjau situs' : 'Website preview canvas'}>
+          <div className={'studio-preview-frame studio-preview-' + viewport}>
+            <CreatorWebsitePreview key={previewPage} initialPage={previewPage} mobile={viewport === 'mobile'} site={{
+              ...content, ...catalog, design, collections: creatorPreviewCollections(catalog.collections, catalog.products),
+            }} />
+          </div>
         </div>
       </section>
     </div>

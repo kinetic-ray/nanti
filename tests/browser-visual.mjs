@@ -76,7 +76,7 @@ try {
     const response = await route.fetch();
     await route.fulfill({ response, json: { ...await response.json(), available: ['google', 'apple'] } });
   });
-  await page.goto('/');
+  await page.goto('/app');
   const create = button('Buat wishlist');
   await visible(create);
   for (const width of sizes) {

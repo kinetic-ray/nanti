@@ -27,6 +27,7 @@ export function CreatorIdentityEditor({ ownerId, onSaved, onPending }: {
   const [attempted, setAttempted] = useState(false);
   const [legacyReviewed, setLegacyReviewed] = useState(false);
   const [feedback, setFeedback] = useState<'load' | 'save' | 'saved' | 'cleanup'>();
+  const [collapsedLinks, setCollapsedLinks] = useState<Set<string>>(new Set());
   const review = useRef<HTMLDivElement>(null);
   const discardDialog = useRef<HTMLDialogElement>(null);
   const request = creatorDraftRequest(path, ownerId);
@@ -96,7 +97,11 @@ export function CreatorIdentityEditor({ ownerId, onSaved, onPending }: {
       const id = first?.[0] === 'socialLinks' && typeof first[1] === 'number'
         ? `identity-${draft.identity.socialLinks[first[1]]?.id}-${String(first[2])}`
         : `identity-${String(first?.[0])}`;
-      document.getElementById(id)?.focus();
+      if (first?.[0] === 'socialLinks' && typeof first[1] === 'number') {
+        const linkId = draft.identity.socialLinks[first[1]]?.id;
+        if (linkId) setCollapsedLinks(current => { const next = new Set(current); next.delete(linkId); return next; });
+        requestAnimationFrame(() => document.getElementById(id)?.focus());
+      } else document.getElementById(id)?.focus();
       return;
     }
     setBusy(true);
@@ -219,9 +224,14 @@ export function CreatorIdentityEditor({ ownerId, onSaved, onPending }: {
               const labelError = invalid('socialLinks', index, 'label');
               const urlError = invalid('socialLinks', index, 'url');
               const credentials = stripIdentityLinkCredentials(link.url) !== link.url;
-              return <div key={link.id} className="identity-link" role="group" aria-labelledby={label + '-heading'}>
+              const collapsed = collapsedLinks.has(link.id);
+              return <div key={link.id} className="identity-link" data-collapsed={collapsed} role="group" aria-labelledby={label + '-heading'}>
                 <div className="identity-link-heading">
-                  <strong id={label + '-heading'}>{l('Tautan', 'Link')} {index + 1}</strong>
+                  <button type="button" className="identity-link-toggle" aria-expanded={!collapsed} aria-controls={label + '-body'}
+                    onClick={() => setCollapsedLinks(current => { const next = new Set(current); collapsed ? next.delete(link.id) : next.add(link.id); return next; })}>
+                    <span><strong id={label + '-heading'}>{link.label.trim() || l('Tautan baru', 'New link')}</strong><small>{link.url || l('Tambahkan alamat', 'Add an address')}</small>
+                      {collapsed && (labelError || urlError || credentials) && <small className="aw-error">{l('Periksa tautan ini', 'Check this link')}</small>}</span>
+                  </button>
                   <button type="button" aria-label={`${l('Hapus tautan', 'Remove link')} ${index + 1}`} onClick={() => {
                     change({ ...draft, identity: { ...draft.identity, socialLinks: draft.identity.socialLinks.filter(item => item.id !== link.id) },
                       removedLinks: [...draft.removedLinks.slice(-11), { link, index }],
@@ -229,6 +239,7 @@ export function CreatorIdentityEditor({ ownerId, onSaved, onPending }: {
                     requestAnimationFrame(() => document.getElementById('identity-undo')?.focus());
                   }}>{l('Hapus', 'Remove')}</button>
                 </div>
+                {!collapsed && <div id={label + '-body'} className="identity-link-fields">
                 <div className="aw-field">
                   <label htmlFor={label}>{l('Nama tautan', 'Link label')}</label>
                   <input id={label} maxLength={100} value={link.label} aria-invalid={labelError} aria-describedby={label + '-feedback'}
@@ -248,6 +259,7 @@ export function CreatorIdentityEditor({ ownerId, onSaved, onPending }: {
                         : l('Gunakan alamat lengkap yang diawali https://.', 'Use the full address starting with https://.')}
                   </small>
                 </div>
+                </div>}
               </div>;
             })}
             <div className="aw-actions">

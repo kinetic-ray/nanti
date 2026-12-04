@@ -467,7 +467,7 @@ function App() {
     sessionCache.lists = null;
     sessionCache.identity = null;
     announceAuthChange();
-    location.replace('/?auth=signed-out');
+    location.replace('/app?auth=signed-out');
   }
 
   function requestSignOut() {
@@ -487,7 +487,7 @@ function App() {
     return <div className="site consumer">{renderHeader()}{sessionError ? <main className="account-route-panel">
       <p role="alert">{t('Could not load your account. Try again.')}</p>
       <button type="button" onClick={() => setSessionAttempt(value => value + 1)}>{t('Try again')}</button>
-      <a href="/">{t('Back to wishlists')}</a>
+      <a href="/app">{t('Back to wishlists')}</a>
     </main> : <RouteLoading label="Preparing your account…" />}</div>;
   }
 
@@ -495,7 +495,7 @@ function App() {
     return <div className="site consumer">
       {renderHeader()}
       <AccountSignInPage status={accountStatus} notice={notice} update={setAccountStatus}
-        close={() => navigateTo(new URLSearchParams(location.search).get('next') === 'creator' ? '/creator' : '/', { replace: true })} />
+        close={() => navigateTo(new URLSearchParams(location.search).get('next') === 'creator' ? '/creator' : '/app', { replace: true })} />
     </div>;
   }
 

@@ -197,7 +197,7 @@ export function CreatorWorkspace({ ownerId, draft }: { ownerId: string; draft: u
     ]}
     account={catalog?.name ?? l('Kreator', 'Creator')}
     accountActions={<>
-      <a href="/"><ArrowLeft size={16} aria-hidden="true" />{t('Back to wishlists')}</a>
+      <a href="/app"><ArrowLeft size={16} aria-hidden="true" />{t('Back to wishlists')}</a>
       <a href="/account"><UserRound size={16} aria-hidden="true" />{t('Account')}</a>
       <button type="button" disabled={signingOut} onClick={() => void signOut()}><LogOut size={16} aria-hidden="true" />{l('Keluar', 'Sign out')}</button>
     </>}

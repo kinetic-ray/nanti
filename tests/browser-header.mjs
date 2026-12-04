@@ -24,7 +24,7 @@ try {
     await recovery.route('**/api/account', route => route.fulfill(accountDown ? unavailable : {
       json: { account: null, available: ['google'] },
     }));
-    await recovery.goto(process.env.NANTI_BROWSER_BASE_URL ?? 'http://127.0.0.1:4173');
+    await recovery.goto(new URL('/app', process.env.NANTI_BROWSER_BASE_URL ?? 'http://127.0.0.1:4173').href);
     await recovery.getByText('Could not reach Nanti. Try again.', { exact: true }).waitFor({ timeout: 4000 });
     sessionDown = false;
     await recovery.getByRole('button', { name: 'Try again', exact: true }).click();
@@ -80,7 +80,7 @@ try {
     await page.route('https://lh3.googleusercontent.com/avatar', route => route.fulfill({
       contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="#5335aa"/></svg>',
     }));
-    await page.goto(process.env.NANTI_BROWSER_BASE_URL ?? 'http://127.0.0.1:4173');
+    await page.goto(new URL('/app', process.env.NANTI_BROWSER_BASE_URL ?? 'http://127.0.0.1:4173').href);
     await page.getByRole('heading', { name: /save it now/i }).waitFor();
     const header = page.locator('.masthead');
     assert.doesNotMatch(await header.textContent(), /alternative updates|kabar alternatif/i);
@@ -179,14 +179,14 @@ try {
       assert.equal(new URL(page.url()).pathname, '/account');
       assert.equal(await page.locator('dialog[open]').count(), 0);
       assert.equal(await panel.isVisible(), false);
-      await page.goto(new URL('/', page.url()).href);
-      await page.waitForURL(url => url.pathname === '/');
+      await page.goto(new URL('/app', page.url()).href);
+      await page.waitForURL(url => url.pathname === '/app');
       await profile.waitFor({ state: 'visible' });
       await profile.click();
       await panel.getByRole('button', { name: 'Sign out', exact: true }).click();
       await header.getByRole('button', { name: 'Sign in', exact: true }).waitFor();
       assert.equal(logoutRequests, 1);
-      assert.equal(new URL(page.url()).pathname, '/');
+      assert.equal(new URL(page.url()).pathname, '/app');
     } else {
       await header.getByRole('button', { name: 'Sign in' }).click();
       await page.getByRole('dialog').waitFor();

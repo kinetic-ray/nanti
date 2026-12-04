@@ -121,7 +121,7 @@ describe.skipIf(!databaseUrl)('Consumer accounts over HTTP and MySQL', () => {
         : http.post(`${path}/apple/callback`).type('form').send({ ...values,
           user: JSON.stringify({ email: 'unsafe@example.test', name: { firstName: 'Do not trust' } }) });
       return result.set('Cookie', options.browser ?? entry.attempt)
-        .expect(303).expect('Cache-Control', 'no-store').expect('Location', `/?auth=${options.status ?? 'signed-in'}`);
+        .expect(303).expect('Cache-Control', 'no-store').expect('Location', `/app?auth=${options.status ?? 'signed-in'}`);
     }
     async function signIn(provider: LoginProvider, subject: string, guest = '') {
       const response = await callback(await start(provider, guest), { subject });
@@ -194,7 +194,7 @@ describe.skipIf(!databaseUrl)('Consumer accounts over HTTP and MySQL', () => {
     const cancelled = await start('google');
     await http.get(`${path}/google/callback`).set('Cookie', cancelled.attempt)
       .query({ state: cancelled.url.searchParams.get('state'), error: 'access_denied' })
-      .expect(303).expect('Location', '/?auth=cancelled');
+      .expect(303).expect('Location', '/app?auth=cancelled');
     await http.post(`${path}/google/start?redirect=https://other.example/`).set(mutation)
       .send({ purpose: 'signin', returnTo: 'https://other.example/' }).expect(400);
     await http.post(`${path}/google/start`).send({ purpose: 'signin' }).expect(403);

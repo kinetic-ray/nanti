@@ -83,7 +83,7 @@ async function open(context) {
   page.on('pageerror', error => errors.push(error.message));
   await Promise.all([
     page.waitForResponse(response => new URL(response.url()).pathname === '/api/session' && response.ok()),
-    page.goto('/'),
+    page.goto('/app'),
   ]);
   const owner = (await context.cookies()).find(cookie => cookie.name === 'nanti');
   if (owner) guestOwners.add(decodeURIComponent(owner.value).slice(2).split('.')[0]);
@@ -112,6 +112,17 @@ try {
   });
   const first = await device(360);
   const guest = await open(first);
+  assert.equal((await guest.request.get('/share?url=https%3A%2F%2Fexample.com%2Fitem')).status(), 200,
+    'the PWA share target must load the consumer app directly');
+  const manifest = await guest.request.get('/manifest.webmanifest');
+  assert.equal(manifest.ok(), true);
+  assert.equal((await manifest.json()).start_url, '/app');
+  const landing = await first.newPage();
+  await landing.goto('/');
+  await visible(landing.getByRole('heading', { level: 1, name: /Semua link/u }));
+  await landing.getByRole('link', { name: 'Ke Nanti', exact: true }).click();
+  await landing.waitForURL(url => url.pathname === '/app');
+  await landing.close();
   const signInEntry = button(guest, 'Masuk');
   await signInEntry.press('Enter');
   const signIn = modal(guest, 'Masuk ke Nanti');
@@ -335,7 +346,7 @@ try {
   await profile.getByText('Active sessions', { exact: true }).click();
   await visible(profile.getByText('This session', { exact: true }));
   await button(profile, 'Sign out on this device').click();
-  await english.waitForURL(url => url.pathname === '/');
+  await english.waitForURL(url => url.pathname === '/app');
   await visible(button(english, 'Sign in'));
   await english.goto('/account');
   await visible(accountEntry(english, 'Sign in to Nanti'));
@@ -396,7 +407,7 @@ try {
   assert.equal(new URL(creator.url()).pathname, '/creator/studio');
   await button(creator, 'Menu akun').click();
   await creator.getByRole('link', { name: 'Kembali ke wishlist', exact: true }).click();
-  await creator.waitForURL(url => url.pathname === '/');
+  await creator.waitForURL(url => url.pathname === '/app');
   await visible(button(creator, 'Menu profil'));
   assert.equal(await creator.locator('dialog[open]').count(), 0);
   await creator.close();
