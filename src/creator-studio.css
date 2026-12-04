@@ -74,21 +74,21 @@
 .studio-preview-mobile .storefront-profile .storefront-profile-title { font-size: 2rem; }
 .studio-preview-mobile .storefront-main { width: calc(100% - 24px); }
 .studio-mobile-switch { display: none; }
-.studio-draft-status { margin: .25rem 0 0; color: var(--studio-muted); font-size: .75rem; }
+.studio-draft-status { margin: .375rem 0 0; color: var(--studio-muted); font-size: .8125rem; line-height: 1.5; }
 .studio-header-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
 .studio-header-actions button { display: inline-flex; align-items: center; justify-content: center; gap: .375rem; min-height: 2.75rem; }
-.studio-easy-setup { display: grid; gap: .875rem; padding: 1rem; }
+.studio-easy-setup { display: grid; gap: 1.5rem; padding: 1.125rem; }
 .studio-easy-heading { display: flex; align-items: flex-start; gap: .625rem; }
 .studio-easy-heading > svg { flex: 0 0 auto; color: var(--studio-brand); margin-top: .15rem; }
 .studio-easy-heading h2,.studio-easy-heading p { margin: 0; }
-.studio-easy-heading h2 { font-size: 1.05rem; }
-.studio-easy-heading p { margin-top: .25rem; color: var(--studio-muted); font-size: .8125rem; }
+.studio-easy-heading h2 { font-size: 1.25rem; font-weight: 700; line-height: 1.3; letter-spacing: -.025em; }
+.studio-easy-heading p { margin-top: .5rem; color: var(--studio-muted); font-size: .875rem; line-height: 1.6; }
 .studio-preset-fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
-.studio-preset-fieldset legend { margin-bottom: .5rem; font-weight: 750; }
+.studio-preset-fieldset legend { margin-bottom: .75rem; font-size: .875rem; font-weight: 600; line-height: 1.5; }
 .studio-easy-layout-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .5rem; }
 .aw .studio .studio-layout-option { display: flex; flex-direction: column; align-items: stretch; gap: .3rem; min-width: 0; min-height: 9rem; padding: .5rem; text-align: left; }
 .studio-layout-option strong { font-size: .8rem; line-height: 1.2; }
-.studio-layout-option>small { color: var(--studio-muted); font-size: .68rem; line-height: 1.3; }
+.studio-layout-option>small { color: var(--studio-muted); font-size: .75rem; font-weight: 400; line-height: 1.5; }
 .studio-miniature { position: relative; display: grid; grid-template-columns: 1.3fr .7fr; grid-template-rows: 1fr .6fr; gap: 3px; width: 100%; height: 3.25rem; padding: 5px; overflow: hidden; border: 1px solid var(--studio-line); border-radius: 5px; background: #fff9fb; }
 .studio-miniature i,.studio-miniature b,.studio-miniature small { display: block; border-radius: 3px; background: #e7dcea; }
 .studio-miniature i:first-child { grid-row: 1/3; background: #d9c5df; }
@@ -144,7 +144,7 @@
   padding: .5rem .8rem;
   border-radius: 8px;
   font-size: .8125rem;
-  font-weight: 650;
+  font-weight: 600;
   line-height: 1.25;
 }
 .aw .studio :where(button):where(:not(.storefront *)) > svg { flex: none; width: 1rem; height: 1rem; }
@@ -167,7 +167,7 @@
 .studio-preview-pages { display: flex; flex-wrap: wrap; gap: .45rem; margin-bottom: .8rem; }
 .studio-preview-pages button { min-height: 44px; }
 .studio-preview-pages button[aria-pressed="true"] { color: var(--aw-primary); border-color: var(--aw-primary); background: var(--aw-canvas); }
-.studio-theme-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .65rem; }
+.studio-theme-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
 .studio-theme-options > button {
   display: grid; justify-items: start; gap: .3rem; min-width: 0; min-height: 44px; padding: .55rem;
   text-align: start; line-height: 1.35; border-radius: 4px;
@@ -191,8 +191,8 @@
 .studio-panel-footer { gap: .4rem; }
 .studio-panel-footer button { min-width: 0; }
 .studio-workspace { grid-template-columns: minmax(17rem,19.5rem) minmax(0,1fr); }
-.studio-settings { gap: .9rem; }
-.studio-settings > h2 { margin: 0; font-size: 1.1rem; line-height: 1.3; }
+.studio-settings { gap: 1.25rem; }
+.studio-settings > h2 { margin: 0; font-size: 1.25rem; font-weight: 700; line-height: 1.3; letter-spacing: -.025em; }
 .studio-settings > p { margin: 0; line-height: 1.5; }
 .studio-step-hint { margin: 0; padding: .65rem 1rem 0; line-height: 1.45; }
 .studio-section-list li { min-height: 3rem; gap: .375rem; padding: .375rem .5rem; }
@@ -213,7 +213,7 @@
   .studio-easy-setup { padding: .875rem; }
   .studio-easy-layout-grid { gap: .4rem; }
   .aw .studio .studio-layout-option { min-height: 8.25rem; }
-  .studio-layout-option > small { font-size: .7rem; }
+  .studio-layout-option > small { font-size: .75rem; }
   .studio-mobile-switch { padding: .625rem .75rem; }
   .studio-mobile-switch button { flex: 1; }
   .studio-preview-toolbar { align-items: flex-start; flex-direction: column; }
@@ -226,4 +226,57 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .studio *, .studio *::before, .studio *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; }
+}
+
+
+/* Run 007: Theme selector and embedded preview composition */
+.aw .studio .studio-theme-options > button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto auto 1fr;
+  align-items: start;
+  justify-items: stretch;
+  align-content: start;
+  gap: .5rem;
+  width: 100%;
+  min-width: 0;
+  padding: .75rem;
+  text-align: start;
+  white-space: normal;
+  border-radius: 8px;
+}
+.studio-theme-options > button > strong {
+  font-size: .875rem;
+  line-height: 1.3;
+}
+.studio-theme-options > button > small {
+  font-size: .75rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.studio-theme-options .studio-theme-sample {
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 4.5rem;
+  margin: 0;
+}
+.studio-theme-options > button:focus-visible {
+  outline: 3px solid var(--nanti-color-focus, #275db4);
+  outline-offset: 2px;
+}
+.studio-preview-frame > .creator-website[data-creator-embedded="true"] {
+  min-height: 100%;
+}
+.studio-easy-footer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.studio-easy-footer button {
+  width: 100%;
+  white-space: normal;
+}
+@media (max-width: 22rem) {
+  .studio-theme-options {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
