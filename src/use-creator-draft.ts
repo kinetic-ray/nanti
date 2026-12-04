@@ -11,7 +11,8 @@ export function useCreatorDraft<K extends Kind>(owner: string, kind: K) {
   const [hasBackup, setHasBackup] = useState(false);
   const revision = useRef<string | null>(null);
   const queue = useRef(Promise.resolve());
-  const pendingCheckpoint = useRef<{ value: Value<K> } | null>(null);
+  const pendingCheckpoint = useRef<{ value: Value<K>; generation: number } | null>(null);
+  const latestCheckpoint = useRef(0);
   const loaded = useRef(false);
   const conflicted = useRef(false);
   const lifetime = useRef<AbortController>(null);
@@ -37,7 +38,7 @@ export function useCreatorDraft<K extends Kind>(owner: string, kind: K) {
     return () => { active = false; };
   }, [owner, kind]);
 
-  const enqueue = useCallback((takeValue: () => Value<K> | null): Promise<Status> => {
+  const enqueue = useCallback((takeValue: () => Value<K> | null, isLatest?: () => boolean): Promise<Status> => {
     if (conflicted.current) return Promise.resolve('conflict');
     setStatus('writing');
     const operation = queue.current.then(async (): Promise<Status> => {
@@ -65,7 +66,7 @@ export function useCreatorDraft<K extends Kind>(owner: string, kind: K) {
       }
     });
     const settled = operation.then(result => {
-      if (queue.current === tail) setStatus(result);
+      if (queue.current === tail && (isLatest?.() ?? true)) setStatus(result);
       return result;
     });
     const tail = settled.then(() => undefined);
@@ -75,17 +76,20 @@ export function useCreatorDraft<K extends Kind>(owner: string, kind: K) {
 
   const checkpoint = useCallback((value: Value<K>) => {
     if (conflicted.current) return;
+    setStatus('writing');
+    const generation = ++latestCheckpoint.current;
     const pending = pendingCheckpoint.current;
     if (pending) {
       pending.value = value;
+      pending.generation = generation;
       return;
     }
-    const next = { value };
+    const next = { value, generation };
     pendingCheckpoint.current = next;
     void enqueue(() => {
       if (pendingCheckpoint.current === next) pendingCheckpoint.current = null;
       return next.value;
-    });
+    }, () => next.generation === latestCheckpoint.current);
   }, [enqueue]);
 
   const persist = useCallback((value: Value<K> | null) => {

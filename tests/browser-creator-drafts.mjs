@@ -170,7 +170,7 @@ try {
       };
     });
     return record?.value?.[property] === value ? record.value[property] : false;
-  }, [key.owner, key.kind, field, expected]);
+  }, [key.owner, key.kind, field, expected], { polling: 100 }).then(async handle => { try { return await handle.jsonValue(); } finally { await handle.dispose(); } });
   const waitForInput = (input, value) => page.waitForFunction(([selector, expected]) =>
     document.querySelector(selector)?.value === expected, [input, value]);
 
