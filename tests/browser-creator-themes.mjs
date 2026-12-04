@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
@@ -11,11 +11,16 @@ import { presets } from '../shared/creator-design.ts';
 const baseline = process.env.NANTI_CREATOR_THEME_BASELINE === '1';
 const themeModule = baseline ? undefined : await import('../shared/creator-theme.ts');
 const destination = process.env.NANTI_CREATOR_THEME_SCREENSHOTS;
+const manifest = {
+  schemaVersion: 1,
+  runId: process.env.NANTI_QA_RUN_ID ?? 'creator-themes',
+  screenshots: []
+};
 if (destination) await mkdir(destination, { recursive: true });
 const axe = createRequire(import.meta.url).resolve('axe-core/axe.min.js');
 const vite = await createServer({
   optimizeDeps: { noDiscovery: true, include: ['react', 'react-dom/client', 'react/jsx-dev-runtime'] },
-  server: { host: '127.0.0.1', port: 0 },
+  server: { host: '127.0.0.1', port: 5199, strictPort: true },
 });
 await vite.listen();
 const address = vite.httpServer.address();
@@ -105,7 +110,39 @@ try {
         return image.decode().catch(() => {});
       }));
     });
-    await page.screenshot({ path: join(destination, name + '.png'), fullPage: true, animations: 'disabled' });
+    const file = name + '.png';
+    const url = new URL(page.url());
+    url.search = '';
+    url.hash = '';
+
+    const viewport = page.viewportSize();
+    const capturedAt = new Date().toISOString();
+
+    await page.screenshot({
+      path: join(destination, file),
+      fullPage: true,
+      animations: 'disabled'
+    });
+
+    const section = name.startsWith('appearance-')
+      ? 'Appearance'
+      : name.replace(/^(editorial|monograph|noir|bloom)-/, '')
+            .replace(/-(desktop|mobile)$/, '');
+
+    manifest.screenshots.push({
+      file,
+      url: url.toString(),
+      section,
+      test: name,
+      viewport,
+      capturedAt
+    });
+
+    await writeFile(
+      join(destination, 'bug-notes-manifest.json'),
+      JSON.stringify(manifest, null, 2),
+      'utf8'
+    );
   }
 
   if (baseline) {

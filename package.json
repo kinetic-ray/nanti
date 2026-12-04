@@ -25,7 +25,8 @@
     "test:browser:creator-design": "node tests/browser-creator-design.mjs",
     "test:browser:financial-profile": "node tests/browser-financial-profile.mjs",
     "test:browser:visual": "node tests/browser-visual.mjs",
-    "test:browser:mvp": "node tests/browser-mvp.mjs"
+    "test:browser:mvp": "node tests/browser-mvp.mjs",
+    "qa:visual": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/qa-visual.ps1"
   },
   "dependencies": {
     "@prisma/adapter-mariadb": "^7.10.1",
