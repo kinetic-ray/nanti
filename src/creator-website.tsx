@@ -209,6 +209,7 @@ function CreatorHome({ site, shop, shopHref, productHref, aboutHref }: {
   site: PublicStorefront; shop: string; shopHref: string; productHref: (id: string) => string; aboutHref?: string;
 }) {
   const { language } = useLocale();
+  const [failedHero, setFailedHero] = useState<string>();
   const id = language === 'id';
   const { design, products } = site;
   const featured = products.filter(product => product.featured);
@@ -218,7 +219,8 @@ function CreatorHome({ site, shop, shopHref, productHref, aboutHref }: {
   const introduction = site.about?.find(block => block.type === 'introduction' && block.text.trim() && !('hidden' in block && block.hidden));
   const portrait = introduction && 'image' in introduction && introduction.image && httpsDestination(introduction.image.src) ? introduction.image : undefined;
   const productPhoto = picks.find(product => product.image);
-  const heroPhoto = design.sections.includes('hero') ? portrait?.src || productPhoto?.image || curated[0]?.cover : undefined;
+  const heroSource = design.sections.includes('hero') ? portrait?.src || productPhoto?.image || curated[0]?.cover : undefined;
+  const heroPhoto = heroSource !== failedHero ? heroSource : undefined;
   const biography = heroExcerpt(site.biography || (introduction?.type === 'introduction' ? introduction.text : undefined));
   const showShop = products.length > 0;
   const productSection = <>
@@ -262,7 +264,9 @@ function CreatorHome({ site, shop, shopHref, productHref, aboutHref }: {
   </section>}
   </>;
   return <div className="cw-container">
-    <section className="cw-section cw-hero" data-media={Boolean(heroPhoto)} data-long-title={site.name.length > 36 || undefined}>
+    <section className="cw-section cw-hero" data-media={Boolean(heroPhoto)}
+      data-standalone={!picks.length && !curated.length && !categories.length || undefined}
+      data-long-title={site.name.length > 36 || undefined}>
       <div className="cw-hero-copy cw-reading-width">
         <h1 className="cw-heading cw-heading-hero">{site.name}</h1>
         {site.tagline?.trim() && <p className="cw-hero-tagline">{site.tagline}</p>}
@@ -274,7 +278,8 @@ function CreatorHome({ site, shop, shopHref, productHref, aboutHref }: {
         <CreatorSocialLinks links={site.socialLinks} />
       </div>
       {heroPhoto && <div className="cw-hero-media cw-media">
-        <img src={heroPhoto} alt={portrait?.alt ?? ''} width={800} height={640} fetchPriority="high" decoding="async" />
+        <img src={heroPhoto} alt={portrait?.alt ?? ''} width={800} height={640} fetchPriority="high" decoding="async"
+          onError={() => setFailedHero(heroPhoto)} />
       </div>}
     </section>
     {design.sections.indexOf('collections') < design.sections.indexOf('products')

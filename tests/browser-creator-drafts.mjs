@@ -24,6 +24,9 @@ try {
   browser = await chromium.launch(launchOptions);
   const context = await browser.newContext();
   page = await context.newPage();
+  await page.route(url => url.pathname === '/api/account/creator/catalog/content' &&
+    url.searchParams.get('creatorProfileId') === 'fixture-owner',
+  route => route.fulfill({ json: { content: {} } }));
   page.on('pageerror', error => console.error(error.message));
   await page.goto(`http://127.0.0.1:${port}/tests/fixtures/creator-design-studio.html`);
   await page.evaluate(async () => {
@@ -155,6 +158,19 @@ try {
   const backupNotice = currentPage => currentPage.getByText('Draft backed up on this device.', { exact: true })
     .and(currentPage.locator(':visible'));
   const backedUp = () => backupNotice(page).waitFor();
+  const storedDraftValue = (key, field, expected) => page.waitForFunction(async ([owner, kind, property, value]) => {
+    const opening = indexedDB.open('nanti-creator-drafts', 1);
+    const record = await new Promise((resolve, reject) => {
+      opening.onerror = () => reject(opening.error);
+      opening.onsuccess = () => {
+        const db = opening.result;
+        const request = db.transaction('drafts').objectStore('drafts').get([owner, kind]);
+        request.onerror = () => reject(request.error);
+        request.onsuccess = () => { db.close(); resolve(request.result); };
+      };
+    });
+    return record?.value?.[property] === value ? record.value[property] : false;
+  }, [key.owner, key.kind, field, expected]);
   const waitForInput = (input, value) => page.waitForFunction(([selector, expected]) =>
     document.querySelector(selector)?.value === expected, [input, value]);
 
@@ -290,7 +306,7 @@ try {
   assert.equal(design, null);
   await page.reload();
   assert.equal(await bold.getAttribute('aria-pressed'), 'true');
-  await button('Apply & save draft').click();
+  await button('Save draft').click();
   await page.getByText('Design draft saved to your account.', { exact: false }).waitFor();
   assert.equal(design.layoutPreset, 'bold');
 
@@ -334,17 +350,8 @@ try {
   await button('Add product').click();
   await page.locator('#catalog-url').fill('https://draft-user:draft-password@example.com/product?affiliate=ok');
   await page.locator('#catalog-product-name').fill('Keep the title');
+  const storedUrl = await storedDraftValue({ owner: creator, kind: 'product:create' }, 'url', 'https://example.com/product?affiliate=ok');
   await backedUp();
-  const storedUrl = await page.evaluate(profile => new Promise((resolve, reject) => {
-    const opening = indexedDB.open('nanti-creator-drafts', 1);
-    opening.onerror = () => reject(opening.error);
-    opening.onsuccess = () => {
-      const db = opening.result;
-      const request = db.transaction('drafts').objectStore('drafts').get([profile, 'product:create']);
-      request.onerror = () => reject(request.error);
-      request.onsuccess = () => { db.close(); resolve(request.result.value.url); };
-    };
-  }), creator);
   assert.equal(storedUrl, 'https://example.com/product?affiliate=ok');
 
   await page.locator('#catalog-photo').setInputFiles({
@@ -424,9 +431,15 @@ try {
 
   const temp = resolve(tmpdir());
   profilePath = await mkdtemp(join(temp, 'nanti-draft-browser-'));
-  persistent = await chromium.launchPersistentContext(profilePath, launchOptions);
-  const opened = persistent.pages()[0];
-  await opened.goto(`http://127.0.0.1:${port}/`);
+  const storagePage = `http://127.0.0.1:${port}/draft-storage-test`;
+  async function openPersistentStorage() {
+    persistent = await chromium.launchPersistentContext(profilePath, launchOptions);
+    await persistent.route(storagePage, route => route.fulfill({ contentType: 'text/html', body: '<title>Draft storage fixture</title>' }));
+    const tab = persistent.pages()[0];
+    await tab.goto(storagePage);
+    return tab;
+  }
+  const opened = await openPersistentStorage();
   await opened.evaluate(async () => {
     const { creatorDraftKey, readCreatorDraft, writeCreatorDraft } = await import('/src/creator-drafts.ts');
     const key = creatorDraftKey('process-recovery', 'name');
@@ -434,9 +447,7 @@ try {
     await writeCreatorDraft(key, revision, 'Ready after restart');
   });
   await persistent.close();
-  persistent = await chromium.launchPersistentContext(profilePath, launchOptions);
-  const reopened = persistent.pages()[0];
-  await reopened.goto(`http://127.0.0.1:${port}/`);
+  const reopened = await openPersistentStorage();
   assert.equal(await reopened.evaluate(async () => {
     const { creatorDraftKey, readCreatorDraft } = await import('/src/creator-drafts.ts');
     return (await readCreatorDraft(creatorDraftKey('process-recovery', 'name'))).value;
@@ -445,9 +456,7 @@ try {
   const closed = persistent.waitForEvent('close', { timeout: 10000 });
   void restartBrowser.send('Browser.crash').catch(() => {});
   await closed;
-  persistent = await chromium.launchPersistentContext(profilePath, launchOptions);
-  const afterCrash = persistent.pages()[0];
-  await afterCrash.goto(`http://127.0.0.1:${port}/`);
+  const afterCrash = await openPersistentStorage();
   assert.equal(await afterCrash.evaluate(async () => {
     const { creatorDraftKey, readCreatorDraft } = await import('/src/creator-drafts.ts');
     return (await readCreatorDraft(creatorDraftKey('process-recovery', 'name'))).value;

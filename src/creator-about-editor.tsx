@@ -283,7 +283,7 @@ export function CreatorAboutEditor({ ownerId, active, catalog, design, onSaved, 
         <div className="aw-actions">
           <p>{l('Pratinjau pribadi', 'Private preview')}</p>
           <button type="button" aria-pressed={phone} onClick={() => setPhone(true)}>{l('Ponsel', 'Mobile')}</button>
-          <button type="button" aria-pressed={!phone} onClick={() => setPhone(false)}>{l('Desktop', 'Desktop')}</button>
+          <button type="button" aria-pressed={!phone} onClick={() => setPhone(false)}>{l('Komputer', 'Desktop')}</button>
         </div>
         <div className="about-preview-site" data-preview-mobile={phone}>
           <CreatorWebsitePreview initialPage="about" mobile={phone} site={{

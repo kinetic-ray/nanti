@@ -288,7 +288,7 @@ try {
   assert.equal(await page.getByRole('dialog').count(), 0, 'color changes apply without confirmation');
   await page.locator('.studio-preview-frame .storefront-theme-gallery').waitFor();
   for (const width of widths) await layout(page, 'creator-appearance', width);
-  await button(page, 'Apply & save draft').click();
+  await button(page, 'Save draft').click();
   await page.getByText('Design draft saved to your account. Your public storefront has not changed.').waitFor();
   await visitor.reload();
   await visitor.locator('.storefront-theme-editorial').waitFor();

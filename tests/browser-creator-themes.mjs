@@ -56,6 +56,11 @@ const heavy = {
     { type: 'story', id: 'hidden', version: 1, hidden: true, title: 'Private draft', text: 'Not public.' }],
 };
 const sparse = { name: 'Sore Studio', tagline: '', biography: '', about: [], products: [], socialLinks: [], collections: [] };
+const unavailable = {
+  ...sparse, name: '写真🌿'.repeat(64), biography: 'Cerita studio. '.repeat(250),
+  products: [{ ...products[0], image: '/theme-fixture/broken.webp' }],
+  about: [{ type: 'gallery', title: 'Studio photos', images: [{ src: secondImage + '?broken=1', alt: 'Studio camera' }] }],
+};
 const themes = ['editorial', 'monograph', 'noir', 'bloom'];
 let browser;
 
@@ -69,16 +74,19 @@ try {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.route(url => url.pathname.includes('/theme-fixture'), route => route.fulfill({
-    contentType: 'image/webp', body: photos[new URL(route.request().url()).search ? 1 : 0],
+    contentType: 'image/webp', body: route.request().url().endsWith('/broken.webp')
+      ? Buffer.alloc(0) : photos[new URL(route.request().url()).search ? 1 : 0],
   }));
-  await page.route('https://images.unsplash.com/**', route => route.fulfill({ contentType: 'image/webp', body: photos[0] }));
+  await page.route('https://images.unsplash.com/**', route => route.fulfill({
+    contentType: 'image/webp', body: route.request().url().endsWith('?broken=1') ? Buffer.alloc(0) : photos[0],
+  }));
   let dataReads = 0;
   await page.route('**/api/**', route => {
     const path = new URL(route.request().url()).pathname;
     if (!path.includes('/creator/storefront/')) return route.fulfill({ status: 404 });
     dataReads++;
     const [theme, density] = path.split('/').at(-1).split('-');
-    const fixture = density === 'sparse' ? sparse : density === 'heavy' ? heavy : normal;
+    const fixture = density === 'sparse' ? sparse : density === 'heavy' ? heavy : density === 'unavailable' ? unavailable : normal;
     const design = themeModule && themeModule.isWebsiteTheme(theme)
       ? themeModule.applyWebsiteTheme(presets.editorial, theme) : presets.editorial;
     return route.fulfill({ json: { ...fixture, design } });
@@ -114,6 +122,34 @@ try {
     await capture('before-appearance');
     console.log('Captured baseline Home, About, Shop, and Appearance.');
   } else {
+    await page.setViewportSize({ width: 320, height: 720 });
+    await load('bloom', 'unavailable', 'home');
+    await page.locator('.cw-hero[data-media="false"]').waitFor();
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await load('bloom', 'unavailable', 'shop');
+    const productTrigger = page.getByRole('button', { name: 'View product Studio headphones' });
+    await productTrigger.click();
+    await page.locator('.storefront-live-photo').waitFor({ state: 'hidden' });
+    await page.keyboard.press('Escape');
+    assert.ok(await productTrigger.evaluate(button => document.activeElement === button));
+    await load('bloom', 'unavailable', 'about');
+    const galleryTrigger = page.getByRole('button', { name: 'Enlarge photo Studio camera' });
+    await galleryTrigger.click();
+    const gallery = page.getByRole('dialog', { name: 'Photo gallery' });
+    await gallery.getByText('Photo unavailable').waitFor();
+    await page.keyboard.press('Escape');
+    assert.ok(await galleryTrigger.evaluate(button => document.activeElement === button));
+    await load('editorial', 'sparse', 'shop');
+    assert.equal(await page.getByRole('searchbox').count(), 0, 'Empty shops have no unusable search controls');
+    let storefrontAttempts = 0;
+    await page.route('**/api/account/creator/storefront/editorial-retry', route => {
+      if (++storefrontAttempts === 1) return route.abort('failed');
+      return route.fulfill({ json: { ...sparse, design: presets.editorial } });
+    });
+    await page.goto(origin + '/store/editorial-retry/home');
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await page.getByRole('heading', { name: sparse.name, exact: true }).waitFor();
+    assert.equal(storefrontAttempts, 2);
     const widths = [320, 360, 390, 430, 768, 1024, 1280, 1440, 1920];
     for (const theme of themes) {
       for (const density of ['sparse', 'normal', 'heavy']) {
@@ -165,6 +201,24 @@ try {
     await page.goto(origin + '/tests/fixtures/creator-design-studio.html', { waitUntil: 'domcontentloaded' });
     await page.locator('.studio-preview-frame').waitFor();
     const editor = page.locator('.studio');
+    assert.equal(await editor.getByRole('button', { name: /save draft/i }).count(), 1,
+      'Appearance exposes one account save action');
+    const themeCards = editor.locator('.studio-theme-options > button');
+    for (const width of widths) {
+      await page.setViewportSize({ width, height: 900 });
+      assert.ok(await themeCards.evaluateAll(cards => cards.length === 4 && cards.every((card, index) => {
+        const rect = card.getBoundingClientRect();
+        return rect.width > 0 && card.scrollWidth <= card.clientWidth + 1 &&
+          card.scrollHeight <= card.clientHeight + 1 && cards.slice(index + 1).every(other => {
+            const next = other.getBoundingClientRect();
+            return rect.right <= next.left || next.right <= rect.left ||
+              rect.bottom <= next.top || next.bottom <= rect.top;
+          });
+      })), 'Theme cards clip or overlap at ' + width);
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await themeCards.evaluateAll(cards => cards.forEach(card => card.click()));
+    await editor.locator('[data-creator-direction="bloom"]').waitFor();
     await editor.getByRole('button', { name: 'Noir', exact: true }).click();
     await editor.locator('[data-creator-direction="noir"]').waitFor();
     const readsBeforePreview = dataReads;

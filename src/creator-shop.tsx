@@ -61,7 +61,7 @@ export function CreatorShop({ name, products, design, filters, onFilter, product
         </header>
         {collectionLinks}
         {design.sections.includes('products') && <section className="cw-shop-listing" aria-labelledby={listingId}>
-          <div className="cw-shop-toolbar">
+          {products.length > 0 && <div className="cw-shop-toolbar">
             <div className="cw-shop-search" role="search">
               <label htmlFor={searchFieldId}>{id ? 'Cari produk' : 'Search products'}</label>
               <div className="cw-search-row">
@@ -81,7 +81,7 @@ export function CreatorShop({ name, products, design, filters, onFilter, product
                 <option value="price">{id ? 'Harga per mata uang' : 'Price by currency'}</option>
               </select>
             </label>
-          </div>
+          </div>}
           {collections.length > 0 && <div className="cw-shop-filters" role="group" aria-label={id ? 'Filter kategori' : 'Filter categories'}>
             <button type="button" aria-pressed={active === 'all'} onClick={() => filter(search, 'all')}>{id ? 'Semua' : 'All'}</button>
             {collections.map(collection => <button type="button" key={collection} aria-pressed={active === collection}
@@ -92,8 +92,7 @@ export function CreatorShop({ name, products, design, filters, onFilter, product
               : active !== 'all' ? active : (id ? 'Daftar produk' : 'Products')}</h2>
             <span role="status">{labelCount}</span>
           </div>
-          {results.length > 0 ? <div className="cw-product-grid cw-shop-grid" data-count={Math.min(results.length, 5)}
-            data-last-alone={results.length > design.columns && results.length % design.columns === 1}>
+          {results.length > 0 ? <div className="cw-product-grid cw-shop-grid" data-count={results.length}>
             {results.map(product => <CreatorProductTile key={product.id} product={product} shop
               showPrices={design.showPrices} showCategories={design.showCategories}
               action={<button className="cw-button cw-button-secondary" type="button"

@@ -792,3 +792,34 @@
   margin-block: 0;
   min-block-size: 1.5em;
 }
+
+
+/* Creator desktop heading refinement */
+@media (min-width: 48rem) {
+  .aw[data-workspace="creator"] .aw-heading {
+    margin-block-end: 1.5rem;
+    gap: 1rem;
+  }
+
+  .aw[data-workspace="creator"] .aw-heading h1 {
+    position: static;
+    width: auto;
+    height: auto;
+    margin: 0;
+    padding: 0;
+    overflow: visible;
+    clip-path: none;
+    white-space: normal;
+    font-size: clamp(1.5rem, 2vw, 2rem);
+    font-weight: 700;
+    line-height: 1.25;
+    letter-spacing: -.035em;
+  }
+
+  .aw[data-workspace="creator"] .aw-heading p {
+    margin-top: .375rem;
+    font-size: .875rem;
+    line-height: 1.6;
+    max-width: 65ch;
+  }
+}

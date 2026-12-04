@@ -18,8 +18,13 @@ function Gallery({ images }: { images: GalleryPhoto[] }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const [index, setIndex] = useState(0);
+  const [failed, setFailed] = useState<ReadonlySet<string>>(() => new Set());
   const title = useId();
   const photo = images[index] ?? images[0];
+  const unavailable = id ? 'Foto tidak tersedia' : 'Photo unavailable';
+  function markUnavailable(src: string) {
+    setFailed(current => current.has(src) ? current : new Set([...current, src]));
+  }
   const move = (step: number) => setIndex(current => (current + step + images.length) % images.length);
   return <>
     <div className="cw-about-gallery" data-count={images.length}>
@@ -30,7 +35,9 @@ function Gallery({ images }: { images: GalleryPhoto[] }) {
           setIndex(index);
           dialog.current?.showModal();
         }}>
-        <img src={image.src} alt={image.alt} loading="lazy" decoding="async" referrerPolicy="no-referrer" />
+        {failed.has(image.src) ? <span>{unavailable}</span> :
+          <img src={image.src} alt={image.alt} loading="lazy" decoding="async" referrerPolicy="no-referrer"
+            onError={() => markUnavailable(image.src)} />}
       </button>)}
     </div>
     <dialog ref={dialog} className="cw-about-lightbox" aria-labelledby={title}
@@ -47,7 +54,9 @@ function Gallery({ images }: { images: GalleryPhoto[] }) {
           {id ? 'Tutup' : 'Close'}
         </button>
       </div>
-      {photo && <img src={photo.src} alt={photo.alt} loading="lazy" referrerPolicy="no-referrer" />}
+      {photo && (failed.has(photo.src) ? <p role="status">{unavailable}</p> :
+        <img src={photo.src} alt={photo.alt} loading="lazy" referrerPolicy="no-referrer"
+          onError={() => markUnavailable(photo.src)} />)}
       <div className="cw-actions">
         {images.length > 1 && <button type="button" className="cw-button cw-button-secondary" onClick={() => move(-1)}>{id ? 'Sebelumnya' : 'Previous'}</button>}
         <span role="status">{index + 1} / {images.length}</span>

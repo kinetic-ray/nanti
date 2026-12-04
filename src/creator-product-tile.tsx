@@ -48,7 +48,8 @@ export function CreatorProductDialog({ product, close, showPrices, website }: {
   return <dialog ref={dialog} className="storefront-modal storefront-live-dialog"
     aria-labelledby={title} onCancel={event => { event.preventDefault(); dismiss(); }}>
     <button type="button" className="storefront-modal-close" onClick={dismiss} aria-label={id ? 'Tutup' : 'Close'}>×</button>
-    {product.photo && <img className="storefront-live-photo" src={product.photo} alt="" width={640} height={512} />}
+    {product.photo && <img key={product.photo} className="storefront-live-photo" src={product.photo} alt="" width={640} height={512}
+      onError={event => { event.currentTarget.hidden = true; }} />}
     <h2 id={title}>{product.title}</h2>
     {showPrices && product.price && <p>{id ? 'Harga referensi' : 'Reference price'} <strong>{product.price}</strong></p>}
     {product.description && <p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{product.description}</p>}

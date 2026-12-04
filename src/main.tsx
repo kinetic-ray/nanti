@@ -688,7 +688,8 @@ function normalizeLocation() {
 }
 
 function isMainRoute(pathname: string) {
-  return !/^\/admin\/?$/u.test(pathname) &&
+  return pathname !== '/' &&
+    !/^\/admin\/?$/u.test(pathname) &&
     !/^\/creator\/?$/u.test(pathname) &&
     !/^\/creator\/studio\/?$/u.test(pathname) &&
     !/^\/creator\/demo\/?$/u.test(pathname) &&
@@ -704,7 +705,7 @@ function ApplicationRouter() {
   const creatorStudioRoute = /^\/creator\/studio\/?$/u.test(pathname);
   const storefrontRoute = matchCreatorWebsite(pathname);
   const demoRoute = /^\/creator\/demo\/?$/u.test(pathname);
-  const creatorRoute = /^\/creator\/?$/u.test(pathname);
+  const creatorRoute = pathname === '/' || /^\/creator\/?$/u.test(pathname);
 
   useEffect(() => {
     function syncLocation() {

@@ -25,6 +25,8 @@ try {
   const pageErrors = [];
   let savedDesign;
   page.on('pageerror', error => pageErrors.push(error.message));
+  await page.route(url => url.pathname === '/api/account/creator/catalog/content',
+    route => route.fulfill({ json: { content: {} } }));
   await page.route(url => url.pathname === '/api/account/creator/design', async route => {
     savedDesign = route.request().postDataJSON().design;
     await route.fulfill({ status: 204 });
@@ -109,7 +111,7 @@ try {
 
   await layoutButton('Simpel & Rapi').click();
   assert.equal(await page.getByRole('dialog').count(), 0);
-  await button('Terapkan & simpan draf').click();
+  await button('Simpan draf').click();
   await page.getByText(/Draf tampilan disimpan di akunmu/u).waitFor();
   assert.equal(savedDesign.version, 2);
   assert.equal(savedDesign.layoutPreset, 'simple');

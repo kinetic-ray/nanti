@@ -24,7 +24,12 @@
   .aw-table :is(td, th):first-child { padding-inline: .25rem; }
 }
 .aw-creator-table .aw-check-target span { display: none; }
-@media (max-width: 38rem) {
+.aw-table-scroll:has(> .aw-creator-table) {
+  container-type: inline-size;
+  container-name: creator-catalog;
+}
+
+@container creator-catalog (max-width: 48rem) {
   .aw-creator-table { display: block; }
   .aw-creator-table :is(thead, tbody) { display: block; }
   .aw-creator-table thead tr { display: block; position: relative; background: var(--aw-canvas); }
