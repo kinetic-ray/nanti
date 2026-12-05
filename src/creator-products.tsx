@@ -320,9 +320,10 @@ export function CreatorProducts({ ownerId, active, catalog, load, openPublishing
                   <td className="aw-nowrap" role="cell">{item.priceMinor != null && item.currency ? money(item.priceMinor, item.currency) : '—'}</td>
                   <td role="cell">{merchant === 'other' ? l('Lainnya', 'Other') : sources[merchant]}</td>
                   <td role="cell"><span className="aw-badge" data-live={item.published}>{t(item.published ? 'Published' : 'Draft')}</span></td>
-                  <td role="cell"><div className="aw-table-actions">
+                  <td role="cell"><div className="aw-table-actions creator-product-actions">
                     <button type="button" id={'edit-' + item.id} className="aw-icon-button" disabled={busy} title={t('Edit')} aria-label={t('Edit') + ' ' + item.title}
                       onClick={() => openEditor(item)}><Pencil size={16} aria-hidden="true" /></button>
+                    <details className="creator-product-more"><summary aria-label={l('Tindakan lainnya untuk ', 'More actions for ') + item.title}>{l('Lainnya', 'More')}</summary><div className="creator-product-more-list">
                     <button type="button" className="aw-icon-button" disabled={busy} title={l('Duplikat', 'Duplicate')}
                       aria-label={l('Duplikat ', 'Duplicate ') + item.title} onClick={() => void duplicate(item)}><Copy size={16} aria-hidden="true" /></button>
                     <button type="button" className="aw-icon-button" disabled={busy} title={l('Unggulan', 'Featured')}
@@ -334,6 +335,7 @@ export function CreatorProducts({ ownerId, active, catalog, load, openPublishing
                     </button>
                     <button type="button" className="aw-icon-button aw-delete" disabled={busy} title={t('Delete')} aria-label={t('Delete') + ' ' + item.title}
                       onClick={() => { setFailure(''); setDeleting(item); }}><Trash2 size={16} aria-hidden="true" /></button>
+                    </div></details>
                   </div></td>
                 </tr>;
               })}</tbody>
