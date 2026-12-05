@@ -12,6 +12,86 @@ import { newAboutBlock } from '../shared/creator-blocks.js';
 
 const databaseUrl = testDatabaseUrl;
 
+async function publishStorefront(client: ReturnType<typeof request.agent>, catalog: string,
+  published: boolean, status: number, contentRevision?: string | null) {
+  const { body } = await client.get(catalog).expect(200);
+  return client.put(catalog + '/publication').send({ published, contentRevision, publicationRevision: body.publicationRevision }).expect(status);
+}
+
+it.skipIf(!databaseUrl)('publishes one reviewed storefront version and revokes removed products immediately', async () => {
+  const db = connectDatabase(databaseUrl!);
+  const userId = randomUUID();
+  const token = randomBytes(32).toString('base64url');
+  const app = createApp({ repository: prismaWishlists(db), consumer: { accounts: prismaAccounts(db), providers: {} },
+    preview: async () => null, secret: 'atomic-storefront-test', secureCookies: false });
+  const client = request.agent(app).set('X-Nanti-Request', '1').set('Cookie', 'nanti-user=' + token);
+  const catalog = '/api/account/creator/catalog';
+  const productId = randomUUID();
+  const product = catalog + '/products/' + productId;
+  const collection = catalog + '/collections/' + randomUUID();
+  const jpeg = Buffer.from('ffd8ffc0000b080010002001011100ffda0008010100003f0000ffd9', 'hex');
+  const replacement = Buffer.from(jpeg);
+  replacement[2 + 8] = 0x21;
+  const input = { title: 'Live product', url: 'https://example.com/product', description: '', category: '' };
+  const curated = { revision: null, name: 'Live collection', description: '', published: true,
+    coverProductId: productId, productIds: [productId] };
+  const state = async () => (await client.get(catalog).expect(200)).body;
+  const publish = (publicationRevision: string) => client.put(catalog + '/publication').send({ published: true, publicationRevision });
+  try {
+    await db.user.create({ data: { id: userId, creatorProfile: { create: { name: 'Live name' } },
+      sessions: { create: { tokenHash: tokenHash(token), verifiedAt: new Date(), expiresAt: new Date(Date.now() + 60000) } } } });
+    await client.put(product).send({ ...input, photo: jpeg.toString('base64') }).expect(200);
+    await client.put(product + '/publication').send({ published: true }).expect(204);
+    const added = await client.put(collection).send(curated).expect(200);
+    const ready = await state();
+    const storefront = '/api/account/creator/storefront/' + ready.handle;
+    const photo = storefront + '/products/' + productId + '/photo';
+    const live = async () => (await request(app).get(storefront).expect(200)).body;
+    await client.put(catalog + '/publication').send({ published: true }).expect(400);
+    await publish(ready.publicationRevision).expect(204);
+    const original = await live();
+    const reviewed = await state();
+    expect(reviewed.hasUnpublishedChanges).toBe(false);
+
+    await client.patch(catalog + '/settings').send({ name: 'Draft name' }).expect(204);
+    await client.put('/api/account/creator/design').send({ design: { headingFont: 'mono' } }).expect(204);
+    await client.put(catalog + '/content').send({ revision: null, content: {
+      tagline: 'Draft tagline', biography: '', socialLinks: [],
+    } }).expect(200);
+    await client.patch(product).send({ ...input, title: 'Draft product', photo: replacement.toString('base64') }).expect(200);
+    await client.put(collection).send({ ...curated, revision: added.body.revision, name: 'Draft collection' }).expect(200);
+    expect(await live()).toEqual(original);
+    expect((await request(app).get(photo).expect(200)).body).toEqual(jpeg);
+    await publish(reviewed.publicationRevision).expect(409);
+    expect(await live()).toEqual(original);
+
+    const draft = await state();
+    expect(draft.hasUnpublishedChanges).toBe(true);
+    const concurrent = await Promise.all([publish(draft.publicationRevision), publish(draft.publicationRevision)]);
+    expect(concurrent.map(result => result.status).sort()).toEqual([204, 409]);
+    expect(await live()).toMatchObject({
+      name: 'Draft name', tagline: 'Draft tagline', design: { headingFont: 'mono' },
+      products: [{ title: 'Draft product' }], collections: [{ name: 'Draft collection', productIds: [productId] }],
+    });
+    expect((await request(app).get(photo).expect(200)).body).toEqual(replacement);
+    expect((await state()).hasUnpublishedChanges).toBe(false);
+
+    await client.put(product + '/publication').send({ published: false }).expect(204);
+    expect(await live()).toMatchObject({ products: [] });
+    await request(app).get(photo).expect('Cache-Control', 'no-store').expect(404);
+    await client.put(product + '/publication').send({ published: true }).expect(204);
+    expect(await live()).toMatchObject({ products: [] });
+    await request(app).get(photo).expect(404);
+    await publish((await state()).publicationRevision).expect(204);
+    await client.delete(product).send({}).expect(204);
+    expect(await live()).toMatchObject({ products: [] });
+    await request(app).get(photo).expect(404);
+  } finally {
+    await db.user.deleteMany({ where: { id: userId } });
+    await db.$disconnect();
+  }
+});
+
 it.skipIf(!databaseUrl)('guards product revisions, publication requirements, and curated collection lifecycle', async () => {
   const db = connectDatabase(databaseUrl!);
   const app = createApp({ repository: prismaWishlists(db), consumer: { accounts: prismaAccounts(db), providers: {} },
@@ -48,7 +128,7 @@ it.skipIf(!databaseUrl)('guards product revisions, publication requirements, and
     expect((await owner!.patch(product(first)).send(edit).expect(200)).body.revision).toBe(saved.body.revision);
     await owner!.patch(product(first)).send({ ...edit, title: 'Stale edit' }).expect(409);
     await owner!.post(catalog + '/bulk-publication').send({ ids: [first, second], published: true }).expect(204);
-    await owner!.put(catalog + '/publication').send({ published: true }).expect(204);
+    await publishStorefront(owner!, catalog, true, 204);
     const handle = (await owner!.get(catalog).expect(200)).body.handle;
     const publicPath = '/api/account/creator/storefront/' + handle;
     const fields = { revision: null, name: 'Desk setup', description: 'Practical picks', published: true, coverProductId: null };
@@ -56,11 +136,14 @@ it.skipIf(!databaseUrl)('guards product revisions, publication requirements, and
     const created = await owner!.put(collection).send({ ...fields, productIds: [second, first, incomplete], coverProductId: incomplete }).expect(200);
     await other!.put(collection).send({ ...fields, productIds: [foreign] }).expect(404);
     await other!.post(collection + '/products').send({ ids: [foreign], action: 'add' }).expect(404);
+    expect((await request(app).get(publicPath).expect(200)).body.collections).toBeUndefined();
+    await publishStorefront(owner!, catalog, true, 204);
     const publicStore = (await request(app).get(publicPath).expect(200)).body;
     expect(publicStore.products.find((row: { id: string }) => row.id === first)).toMatchObject({ url: input.url, featured: true, priceMinor: 0 });
     expect(publicStore.collections[0].productIds).toEqual([second, first]);
     expect(publicStore.collections[0].cover).toContain(second);
     const reordered = await owner!.put(collection).send({ ...fields, revision: created.body.revision, productIds: [first, second] }).expect(200);
+    expect((await request(app).get(publicPath).expect(200)).body.collections[0].productIds).toEqual([second, first]);
     await owner!.put(collection).send({ ...fields, revision: created.body.revision, productIds: [second, first] }).expect(409);
     await owner!.post(collection + '/products').send({ ids: [first, foreign], action: 'remove' }).expect(404);
     await owner!.post(collection + '/products').send({ ids: [first], action: 'remove' }).expect(204);
@@ -139,7 +222,7 @@ it.skipIf(!databaseUrl)('isolates About Me revisions, identity, private blocks a
     const publicPath = '/api/account/creator/storefront/' + profile.handle;
     const identity = { tagline: 'Existing identity', biography: 'A biography', socialLinks: [] };
     const first = await client.put(content).send({ revision: null, content: identity }).expect(200);
-    await client.put(catalog + '/publication').send({ published: true, contentRevision: first.body.revision }).expect(204);
+    await publishStorefront(client, catalog, true, 204, first.body.revision);
     const visible = { ...newAboutBlock('story'), title: 'Visible story', text: 'Visible content' };
     const hidden = { ...newAboutBlock('story'), title: 'Hidden story', text: 'Private content', hidden: true };
     const featured = { ...newAboutBlock('featured'), productIds: [publishedId, unpublishedId, randomUUID()] };
@@ -154,15 +237,15 @@ it.skipIf(!databaseUrl)('isolates About Me revisions, identity, private blocks a
     await client.put(content).send({ revision: saved.body.revision, about: [{ ...visible, text: '' }] }).expect(400);
     const next = await client.put(content).send({ revision: saved.body.revision, content: { ...identity, tagline: 'Updated identity' } }).expect(200);
     expect((await client.get(content).expect(200)).body.content.about).toEqual(blocks);
-    await client.put(catalog + '/publication').send({ published: true, contentRevision: saved.body.revision }).expect(409);
-    await client.put(catalog + '/publication').send({ published: true, contentRevision: next.body.revision }).expect(204);
+    await publishStorefront(client, catalog, true, 409, saved.body.revision);
+    await publishStorefront(client, catalog, true, 204, next.body.revision);
     const site = (await request(app).get(publicPath).expect(200)).body;
     expect(site.about).toEqual([{ ...featured, productIds: [publishedId] }, visible]);
     expect(site.tagline).toBe('Updated identity');
     await db.creatorProduct.delete({ where: { id: publishedId } });
     expect((await request(app).get(publicPath).expect(200)).body.about[0].productIds).toEqual([]);
     await db.creatorPage.update({ where: { profileId: profile.id }, data: { content: { version: 1, ...identity, about: [{ ...visible, text: '' }] } } });
-    await client.put(catalog + '/publication').send({ published: true, contentRevision: next.body.revision }).expect(422);
+    await publishStorefront(client, catalog, true, 422, next.body.revision);
     expect((await request(app).get(publicPath).expect(200)).body.about[1]).toEqual(visible);
   } finally {
     await db.user.deleteMany({ where: { id: userId } });
@@ -215,10 +298,12 @@ it.skipIf(!databaseUrl)('isolates creator drafts and publishes only eligible cat
     await owner!.patch(productPath).send({ ...input, category: 'Everyday', color: 'Natural', productType: 'Tote' }).expect(200);
     await owner!.patch(productPath).send({ ...input, category: 'Everyday' }).expect(200);
     const publicPhoto = publicPath + '/products/' + productPath.split('/').at(-1) + '/photo';
-    await owner!.put(catalog + '/publication').send({ published: true }).expect(204);
+    await publishStorefront(owner!, catalog, true, 204);
     expect((await request(app).get(publicPath).expect(200)).body.products).toEqual([]);
     await request(app).get(publicPhoto).expect(404);
     await owner!.put(productPath + '/publication').send({ published: true }).expect(204);
+    expect((await request(app).get(publicPath).expect(200)).body.products).toEqual([]);
+    await publishStorefront(owner!, catalog, true, 204);
     const published = (await request(app).get(publicPath).expect(200)).body;
     expect(Object.keys(published).sort()).toEqual(['design', 'name', 'products']);
     expect(published.products).toEqual([{ ...input, category: 'Everyday', color: 'Natural', productType: 'Tote', id: productPath.split('/').at(-1), currency: null, priceMinor: null, image: publicPhoto }]);
@@ -239,8 +324,8 @@ it.skipIf(!databaseUrl)('isolates creator drafts and publishes only eligible cat
       content: { ...identity, tagline: identity.tagline.trim(), about },
     } });
     expect((await owner!.put(contentPath).send({ revision: base, content: identity }).expect(200)).body.revision).toBe(first);
-    await owner!.put(publicationPath).send({ published: true, contentRevision: base }).expect(409);
-    await owner!.put(publicationPath).send({ published: true, contentRevision: first }).expect(204);
+    await publishStorefront(owner!, catalog, true, 409, base);
+    await publishStorefront(owner!, catalog, true, 204, first);
     expect((await request(app).get(publicPath).expect(200)).body).toMatchObject({
       tagline: identity.tagline.trim(), biography: identity.biography, socialLinks: identity.socialLinks,
     });
@@ -252,26 +337,27 @@ it.skipIf(!databaseUrl)('isolates creator drafts and publishes only eligible cat
     expect(latest.content.about).toEqual(about);
     expect(latest.content.biography).toBe('漢'.repeat(5000));
     const current = latest.revision;
+    const { publicationRevision } = (await owner!.get(catalog).expect(200)).body;
     const [saveRace, publishRace] = await Promise.all([
       owner!.put(contentPath).send({ revision: current, content: { ...identity, tagline: 'Next identity' } }),
-      owner!.put(publicationPath).send({ published: true, contentRevision: current }),
+      owner!.put(publicationPath).send({ published: true, contentRevision: current, publicationRevision }),
     ]);
     expect(saveRace.status).toBe(200);
     expect([204, 409]).toContain(publishRace.status);
     const liveTagline = publishRace.status === 204 ? latest.content.tagline : identity.tagline.trim();
     expect((await request(app).get(publicPath).expect(200)).body.tagline).toBe(liveTagline);
     await db.creatorPage.update({ where: { profileId: ownerProfile.id }, data: { content: { version: 999 } } });
-    await owner!.put(publicationPath).send({ published: true, contentRevision: saveRace.body.revision }).expect(422);
+    await publishStorefront(owner!, catalog, true, 422, saveRace.body.revision);
     expect((await request(app).get(publicPath).expect(200)).body.tagline).toBe(liveTagline);
     await db.creatorPage.delete({ where: { profileId: ownerProfile.id } });
-    await owner!.put(publicationPath).send({ published: true, contentRevision: null }).expect(422);
+    await publishStorefront(owner!, catalog, true, 422, null);
     expect((await request(app).get(publicPath).expect(200)).body.tagline).toBe(liveTagline);
     await request(app).get(publicPhoto).expect('Content-Type', /image\/jpeg/).expect(200);
     await owner!.put(productPath + '/publication').send({ published: false }).expect(204);
     expect((await request(app).get(publicPath).expect(200)).body.products).toEqual([]);
     await request(app).get(publicPhoto).expect(404);
     await owner!.put(productPath + '/publication').send({ published: true }).expect(204);
-    await owner!.put(catalog + '/publication').send({ published: false }).expect(204);
+    await publishStorefront(owner!, catalog, false, 204);
     await request(app).get(publicPath).expect(404);
     await request(app).get(publicPhoto).expect(404);
     await db.userSession.updateMany({ where: { userId: users[0] }, data: { expiresAt: new Date(0) } });

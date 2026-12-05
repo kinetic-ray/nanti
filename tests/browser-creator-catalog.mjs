@@ -218,8 +218,8 @@ try {
   await tote.getByRole('checkbox', { name: 'Select Canvas tote updated' }).check();
   await shopee.getByRole('checkbox', { name: 'Select Imported Shopee product' }).check();
   await button(page, 'Publish').click();
-  await tote.getByText('Published', { exact: true }).waitFor();
-  await shopee.getByText('Published', { exact: true }).waitFor();
+  await tote.getByText('Ready to publish', { exact: true }).waitFor();
+  await shopee.getByText('Ready to publish', { exact: true }).waitFor();
 
   await page.setViewportSize({ width: 1440, height: 860 });
   const collapse = button(page, 'Collapse sidebar');
@@ -294,8 +294,13 @@ try {
   await visitor.locator('.storefront-theme-editorial').waitFor();
   for (const width of [320, 1024, 1440]) await layout(page, 'creator-appearance', width);
   await creatorSection('Storefront');
-  await button(page, 'Publish saved design').click();
+  await button(page, 'Publish saved changes').click();
   await page.getByText('Storefront published.').waitFor();
+  await page.reload();
+  await link.waitFor();
+  assert.equal(await button(page, 'Publish saved changes').count(), 0);
+  await creatorSection('Appearance');
+  await page.getByText('Appearance published', { exact: true }).waitFor();
   await visitor.reload();
   await visitor.locator('.storefront-theme-gallery').waitFor();
   await audit(visitor, '.storefront', 'Gallery storefront accessibility');
@@ -380,7 +385,7 @@ try {
   await button(tote, 'Unpublish Canvas tote updated').click();
   await tote.getByText('Draft', { exact: true }).waitFor();
   await button(tote, 'Publish Canvas tote updated').click();
-  await tote.getByText('Published', { exact: true }).waitFor();
+  await tote.getByText('Ready to publish', { exact: true }).waitFor();
 
   assert.equal((await page.request.get('/api/admin/workspace/products')).status(), 401);
   await visitor.goto('/admin');

@@ -194,6 +194,8 @@ export const idMessages = {
   'Preview': 'Pratinjau',
   'Publishing': 'Publikasi',
   'Storefront published.': 'Etalase diterbitkan.',
+  'The storefront changed. Review the saved changes and try again.': 'Etalase sudah berubah. Tinjau perubahan tersimpan lalu coba lagi.',
+  'Check your website content before publishing.': 'Periksa isi situsmu sebelum menerbitkan.',
   'Storefront unpublished.': 'Etalase ditarik.',
   'Storefront name saved.': 'Nama etalase disimpan.',
   'Skip to content': 'Langsung ke konten',

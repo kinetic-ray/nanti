@@ -205,8 +205,8 @@ try {
   await row('Everyday desk bag').getByRole('checkbox', { name: 'Select Everyday desk bag' }).check();
   await row('Second desk bag').getByRole('checkbox', { name: 'Select Second desk bag' }).check();
   await button(page, 'Publish').click();
-  await row('Everyday desk bag').getByText('Published', { exact: true }).waitFor();
-  await row('Second desk bag').getByText('Published', { exact: true }).waitFor();
+  await row('Everyday desk bag').getByText('Ready to publish', { exact: true }).waitFor();
+  await row('Second desk bag').getByText('Ready to publish', { exact: true }).waitFor();
   await layout(page, 'Product catalog');
   if (screenshotDirectory) {
     await page.setViewportSize({ width: 1440, height: 860 });

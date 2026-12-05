@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { creatorIdentity, emptyCreatorWebsiteContent } from '../shared/creator-website.js';
 import type { CreatorIdentity, CreatorWebsiteContent } from '../shared/creator-website.js';
@@ -19,6 +19,51 @@ const collectionFields = {
   products: { orderBy: [{ position: 'asc' }, { productId: 'asc' }], select: { productId: true } },
 } satisfies Prisma.CreatorCollectionSelect;
 
+const draftSelect = {
+  name: true, handle: true, publicationVersion: true, publishedName: true,
+  publishedDesign: true, publishedContentRevision: true,
+  page: { select: { design: true, contentRevision: true } },
+  products: { orderBy: [...orderBy], select: {
+    ...productFields, published: true, featured: true, editRevision: true, createdAt: true, publishedData: true,
+  } },
+  collections: { orderBy: [...orderBy], select: { ...collectionFields, publishedData: true } },
+} satisfies Prisma.CreatorProfileSelect;
+
+type Draft = Prisma.CreatorProfileGetPayload<{ select: typeof draftSelect }>;
+type PublishedProduct = Prisma.CreatorProductGetPayload<{ select: typeof productFields }> & {
+  featured: boolean | number;
+  editRevision: number;
+};
+type PublishedCollection = Pick<CreatorCollectionInput, 'name' | 'description' | 'coverProductId'> & {
+  id: string;
+  revision: number;
+  members: Record<string, number>;
+};
+
+function publicationRevision(draft: Draft) {
+  return createHash('sha256').update(JSON.stringify([
+    draft.handle, draft.publicationVersion, draft.name, validateDesign(draft.page?.design), draft.page?.contentRevision ?? null,
+    draft.products.filter(item => item.published).map(item => [item.id, item.createdAt, item.editRevision]),
+    draft.collections.filter(item => item.published).map(item => [item.id, item.revision]),
+  ])).digest('hex');
+}
+
+function hasUnpublishedChanges(draft: Draft) {
+  return draft.publishedDesign !== null && (
+    draft.publishedName !== draft.name ||
+    !isDeepStrictEqual(validateDesign(draft.publishedDesign), validateDesign(draft.page?.design)) ||
+    draft.publishedContentRevision !== (draft.page?.contentRevision ?? null) ||
+    draft.products.some(item => item.published && (item.publishedData as PublishedProduct | null)?.editRevision !== item.editRevision) ||
+    draft.collections.some(item => item.published && (item.publishedData as PublishedCollection | null)?.revision !== item.revision)
+  );
+}
+
+const consistentRead = { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead };
+// TiDB repeatable reads can predate a lock wait. Read the committed draft after
+// acquiring the creator lock, which serializes every storefront write.
+const lockedWrite = { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted };
+const revokedProduct = { published: false, publishedData: Prisma.DbNull, publishedPhoto: null } as const;
+
 async function lockCatalog(tx: Prisma.TransactionClient, profileId: string) {
   const [profile] = await tx.$queryRaw<{ id: string }[]>`
     SELECT id FROM CreatorProfile WHERE id = ${profileId} FOR UPDATE
@@ -38,13 +83,15 @@ export function prismaCreatorCatalog(db: PrismaClient) {
     profile(userId: string) {
       return db.creatorProfile.findUnique({ where: { userId }, select: { id: true } });
     },
-    catalog(userId: string) {
-      return db.creatorProfile.findUnique({ where: { userId }, select: {
-        name: true, handle: true, publishedDesign: true, publishedContentRevision: true,
-        page: { select: { contentRevision: true } },
-        products: { orderBy: [...orderBy], select: { ...productFields, published: true, featured: true, editRevision: true, createdAt: true } },
-        collections: { orderBy: [...orderBy], select: collectionFields },
-      } });
+    async catalog(userId: string) {
+      const draft = await db.$transaction(tx => tx.creatorProfile.findUnique({ where: { userId }, select: draftSelect }), consistentRead);
+      if (!draft) return null;
+      const { products, collections, publicationVersion: _version, publishedName: _publishedName, ...profile } = draft;
+      return {
+        ...profile, publicationRevision: publicationRevision(draft), hasUnpublishedChanges: hasUnpublishedChanges(draft),
+        products: products.map(({ publishedData, ...item }) => ({ ...item, live: draft.publishedDesign !== null && item.published && publishedData !== null })),
+        collections: collections.map(({ publishedData: _snapshot, ...item }) => item),
+      };
     },
     content(userId: string, profileId: string) {
       return db.creatorProfile.findUnique({
@@ -83,15 +130,30 @@ export function prismaCreatorCatalog(db: PrismaClient) {
           update: { content: next.data, contentRevision: revision },
         });
         return { revision };
-      });
+      }, lockedWrite);
     },
-    storefront(handle: string) {
-      return db.creatorProfile.findUnique({
-        where: { handle, publishedDesign: { not: Prisma.DbNull } },
-        select: { name: true, publishedDesign: true, publishedContent: true,
-          products: { where: { published: true }, orderBy: [...orderBy], select: { ...productFields, featured: true } },
-          collections: { where: { published: true }, orderBy: [...orderBy], select: collectionFields } },
-      });
+    async storefront(handle: string) {
+      const live = await db.$transaction(tx => tx.creatorProfile.findUnique({
+        where: { handle, publishedName: { not: null }, publishedDesign: { not: Prisma.DbNull } },
+        select: { publishedName: true, publishedDesign: true, publishedContent: true,
+          products: { where: { published: true, publishedData: { not: Prisma.DbNull } }, orderBy: [...orderBy], select: { publishedData: true } },
+          collections: { where: { published: true, publishedData: { not: Prisma.DbNull } }, orderBy: [...orderBy], select: { publishedData: true } } },
+      }), consistentRead);
+      if (live?.publishedName == null) return null;
+      const { publishedDesign, publishedContent } = live;
+      return {
+        name: live.publishedName, publishedDesign, publishedContent,
+        products: live.products.map(row => {
+          const { editRevision: _revision, hasPhoto, featured, ...item } = row.publishedData as PublishedProduct;
+          return { ...item, hasPhoto: Boolean(hasPhoto), featured: Boolean(featured) };
+        }),
+        collections: live.collections.map(row => {
+          const { revision: _revision, members, ...item } = row.publishedData as PublishedCollection;
+          const products = Object.keys(members).sort((a, b) => members[a]! - members[b]! || a.localeCompare(b))
+            .map(productId => ({ productId }));
+          return { ...item, products };
+        }),
+      };
     },
     product(profileId: string, id: string) {
       return db.creatorProduct.findUnique({ where: { id, profileId }, select: {
@@ -105,7 +167,7 @@ export function prismaCreatorCatalog(db: PrismaClient) {
         photo: photo ? Uint8Array.from(photo) : null, hasPhoto: photo !== null,
       }) };
       return db.$transaction(async tx => {
-        if (memberships && !await lockCatalog(tx, profileId)) return 'missing';
+        if (!await lockCatalog(tx, profileId)) return 'missing';
         let created = false;
         if (!edit) {
           const inserted = await tx.creatorProduct.createMany({ data: { id, profileId, ...data }, skipDuplicates: true });
@@ -152,16 +214,17 @@ export function prismaCreatorCatalog(db: PrismaClient) {
         });
         if (created) return { revision: 0 };
         const updated = await tx.creatorProduct.update({ where: { id }, data: {
-          ...data, ...(photo === null && { published: false }), editRevision: { increment: 1 },
+          ...data, ...(photo === null && revokedProduct), editRevision: { increment: 1 },
         }, select: { editRevision: true } });
         return { revision: updated.editRevision };
-      });
+      }, lockedWrite);
     },
-    async renameStorefront(userId: string, name: string) {
-      return (await db.creatorProfile.updateMany({ where: { userId }, data: { name } })).count === 1;
+    async renameStorefront(userId: string, profileId: string, name: string) {
+      return (await db.creatorProfile.updateMany({ where: { userId, id: profileId }, data: { name } })).count === 1;
     },
     async productPublication(profileId: string, ids: string[], published: boolean) {
       return db.$transaction(async tx => {
+        if (!await lockCatalog(tx, profileId)) return 'missing';
         const rows = await tx.$queryRaw<{ id: string; title: string; url: string; hasPhoto: boolean; published: boolean }[]>`
           SELECT id, title, url, hasPhoto, published FROM CreatorProduct WHERE profileId = ${profileId} AND id IN (${Prisma.join(ids)})
           ORDER BY id FOR UPDATE
@@ -170,9 +233,10 @@ export function prismaCreatorCatalog(db: PrismaClient) {
         if (published && rows.some(row => !row.published && (!row.hasPhoto || !row.title.trim() || !affiliateDestination(row.url)))) {
           return 'incomplete';
         }
-        await tx.creatorProduct.updateMany({ where: { id: { in: ids }, profileId }, data: { published } });
+        await tx.creatorProduct.updateMany({ where: { id: { in: ids }, profileId, published: !published },
+          data: { ...(published ? { published } : revokedProduct), editRevision: { increment: 1 } } });
         return 'saved';
-      });
+      }, lockedWrite);
     },
     async saveCollection(profileId: string, id: string, input: CreatorCollectionInput, expected: number | null) {
       return db.$transaction(async tx => {
@@ -193,7 +257,9 @@ export function prismaCreatorCatalog(db: PrismaClient) {
         }
         let revision = 0;
         if (previous) {
-          const updated = await tx.creatorCollection.update({ where: { id, profileId }, data: { ...fields, revision: { increment: 1 } },
+          const updated = await tx.creatorCollection.update({ where: { id, profileId }, data: {
+            ...fields, ...(!fields.published && { publishedData: Prisma.DbNull }), revision: { increment: 1 },
+          },
             select: { revision: true } });
           revision = updated.revision;
         } else {
@@ -208,7 +274,7 @@ export function prismaCreatorCatalog(db: PrismaClient) {
         const changed = [...prior.filter(id => !productIds.includes(id)), ...productIds.filter(id => !prior.includes(id))];
         if (changed.length) await tx.creatorProduct.updateMany({ where: { id: { in: changed }, profileId }, data: { editRevision: { increment: 1 } } });
         return { revision };
-      });
+      }, lockedWrite);
     },
     async changeCollectionProducts(profileId: string, id: string, ids: string[], remove: boolean) {
       return db.$transaction(async tx => {
@@ -234,7 +300,7 @@ export function prismaCreatorCatalog(db: PrismaClient) {
         const changed = [...prior.filter(id => !next.includes(id)), ...next.filter(id => !prior.includes(id))];
         await tx.creatorProduct.updateMany({ where: { id: { in: changed }, profileId }, data: { editRevision: { increment: 1 } } });
         return 'saved';
-      });
+      }, lockedWrite);
     },
     async removeCollection(profileId: string, id: string, revision: number) {
       return db.$transaction(async tx => {
@@ -245,18 +311,34 @@ export function prismaCreatorCatalog(db: PrismaClient) {
           data: { editRevision: { increment: 1 } } });
         await tx.creatorCollection.delete({ where: { id } });
         return true;
-      });
+      }, lockedWrite);
     },
     async remove(profileId: string, id: string) {
-      return (await db.creatorProduct.deleteMany({ where: { id, profileId } })).count === 1;
+      return db.$transaction(async tx => {
+        if (!await lockCatalog(tx, profileId)) return false;
+        const product = await tx.creatorProduct.findUnique({ where: { id, profileId }, select: {
+          collectionEntries: { select: { collectionId: true } },
+          collectionCovers: { select: { id: true } },
+        } });
+        if (!product) return false;
+        const affected = [...product.collectionEntries.map(row => row.collectionId), ...product.collectionCovers.map(row => row.id)];
+        if (affected.length) await tx.creatorCollection.updateMany({
+          where: { id: { in: affected }, profileId }, data: { revision: { increment: 1 } },
+        });
+        await tx.creatorProduct.delete({ where: { id, profileId } });
+        return true;
+      }, lockedWrite);
     },
-    async storefrontPublication(userId: string, profileId: string, published: boolean, expected: string | null) {
+    async storefrontPublication(userId: string, profileId: string, published: boolean, expected: string, expectedContent?: string | null) {
       return db.$transaction(async tx => {
         const profile = await lockProfile(tx, userId, profileId);
         if (!profile) return 'missing';
+        const draft = await tx.creatorProfile.findUniqueOrThrow({ where: { id: profileId }, select: draftSelect });
+        if (publicationRevision(draft) !== expected) return 'conflict';
+        const publicationVersion = randomUUID();
         if (!published) {
           await tx.creatorProfile.update({ where: { id: profile.id }, data: {
-            publishedDesign: Prisma.DbNull, publishedContent: Prisma.DbNull, publishedContentRevision: null,
+            publishedDesign: Prisma.DbNull, publishedContent: Prisma.DbNull, publishedContentRevision: null, publicationVersion,
           } });
           return 'saved';
         }
@@ -264,25 +346,52 @@ export function prismaCreatorCatalog(db: PrismaClient) {
           where: { profileId }, select: { design: true, content: true, contentRevision: true },
         });
         const revision = page?.contentRevision ?? null;
-        if (revision !== expected) return 'conflict';
+        if (expectedContent !== undefined && revision !== expectedContent) return 'conflict';
         const content = page?.content == null ? null : validateCreatorWebsiteContent(page.content);
         if ((content && !content.success) || (revision !== null && !content)) return 'invalid';
         if (!content && await tx.creatorProfile.count({
           where: { id: profileId, publishedContent: { not: Prisma.DbNull } },
         })) return 'invalid';
+        await tx.$executeRaw`
+          UPDATE CreatorProduct p
+          SET p.publishedPhoto = p.photo,
+              p.publishedData = JSON_OBJECT(
+                'id', p.id, 'title', p.title, 'url', p.url, 'description', p.description,
+                'category', p.category, 'priceMinor', p.priceMinor, 'currency', p.currency,
+                'hasPhoto', p.hasPhoto, 'color', p.color, 'productType', p.productType,
+                'featured', p.featured, 'editRevision', p.editRevision
+              )
+          WHERE p.profileId = ${profileId} AND p.published = 1
+            AND (p.publishedData IS NULL OR CAST(JSON_UNQUOTE(JSON_EXTRACT(p.publishedData, '$.editRevision')) AS UNSIGNED) <> p.editRevision)
+        `;
+        await tx.$executeRaw`
+          UPDATE CreatorCollection c
+          SET c.publishedData = JSON_OBJECT(
+            'id', c.id, 'name', c.name, 'description', c.description,
+            'coverProductId', c.coverProductId, 'revision', c.revision,
+            'members', JSON_EXTRACT(COALESCE((
+              SELECT JSON_OBJECTAGG(cp.productId, cp.position)
+              FROM CreatorCollectionProduct cp
+              JOIN CreatorProduct p ON p.id = cp.productId
+              WHERE cp.collectionId = c.id AND p.profileId = ${profileId} AND p.published = 1
+            ), '{}'), '$')
+          )
+          WHERE c.profileId = ${profileId} AND c.published = 1
+        `;
         await tx.creatorProfile.update({ where: { id: profile.id }, data: {
-          publishedDesign: validateDesign(page?.design),
+          publishedDesign: validateDesign(page?.design), publishedName: draft.name, publicationVersion,
           ...(content && { publishedContent: content.data, publishedContentRevision: revision }),
         } });
         return 'saved';
-      });
+      }, lockedWrite);
     },
     privatePhoto(userId: string, id: string) {
       return db.creatorProduct.findFirst({ where: { id, profile: { userId } }, select: { photo: true } });
     },
     publicPhoto(handle: string, id: string) {
       return db.creatorProduct.findFirst({
-        where: { id, published: true, profile: { handle, publishedDesign: { not: Prisma.DbNull } } }, select: { photo: true },
+        where: { id, published: true, publishedData: { not: Prisma.DbNull },
+          profile: { handle, publishedName: { not: null }, publishedDesign: { not: Prisma.DbNull } } }, select: { publishedPhoto: true },
       });
     },
   };

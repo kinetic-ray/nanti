@@ -65,7 +65,8 @@ it.skipIf(!databaseUrl)('separates Creator, account administrator, and Superadmi
     await consumer.post(bulk).send({ ids: [product, sibling], published: true }).expect(204);
     await consumer.post(bulk).send({ ids: [product, sibling], published: true }).expect(204);
     expect(await db.creatorProduct.count({ where: { profileId: profile, published: true } })).toBe(2);
-    await consumer.put(catalog + '/publication').send({ published: true }).expect(204);
+    const { publicationRevision } = (await consumer.get(catalog).expect(200)).body;
+    await consumer.put(catalog + '/publication').send({ published: true, publicationRevision }).expect(204);
     const storefront = '/api/account/creator/storefront/' + state.handle;
     expect((await request(app).get(storefront).expect(200)).body.products).toHaveLength(2);
 

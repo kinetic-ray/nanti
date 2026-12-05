@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { accountMailConfigured } from './transactional-account-mail.js';
 import { safeImportUrl } from '../shared/product-import.js';
@@ -13,6 +14,14 @@ const listing = z.strictObject({
 });
 const reason = z.string().trim().min(3).max(600);
 const live = { publishedDesign: { not: Prisma.DbNull } } as const;
+
+async function lockProductStorefront(tx: Prisma.TransactionClient, id: string) {
+  const [profile] = await tx.$queryRaw<{ id: string }[]>`
+    SELECT id FROM CreatorProfile
+    WHERE id = (SELECT profileId FROM CreatorProduct WHERE id = ${id}) FOR UPDATE
+  `;
+  return profile;
+}
 type WorkspaceRuntimeChecks = {
   databaseConfigured?: boolean;
   administratorLoginConfigured?: boolean;
@@ -84,16 +93,23 @@ export function adminWorkspaceRoutes(db: PrismaClient, actor: string, runtimeChe
     const url = safeImportUrl(input.url);
     if (url?.protocol !== 'https:' || url.port) return res.status(400).json({ error: 'Masukkan tautan produk HTTPS yang valid.' });
     const outcome = await db.$transaction(async tx => {
-      const [current] = await tx.$queryRaw<{ url: string; title: string }[]>`
-        SELECT url, title FROM CreatorProduct WHERE id = ${id} FOR UPDATE
-      `;
+      const profile = await lockProductStorefront(tx, id);
+      if (!profile) return 'missing';
+      const current = await tx.creatorProduct.findUnique({ where: { id, profileId: profile.id },
+        select: { url: true, title: true, editRevision: true, publishedData: true } });
       if (!current) return 'missing';
       if (current.url !== input.expectedUrl) return 'conflict';
-      if (current.url === input.url) return 'saved';
-      await tx.creatorProduct.update({ where: { id }, data: { url: input.url, editRevision: { increment: 1 } } });
+      const snapshot = current.publishedData as (Prisma.InputJsonObject & { url: string; editRevision: number }) | null;
+      if (current.url === input.url && (!snapshot || snapshot.url === input.url)) return 'saved';
+      await tx.creatorProduct.update({ where: { id }, data: {
+        url: input.url, editRevision: { increment: 1 },
+        ...(snapshot && { publishedData: { ...snapshot, url: input.url,
+          editRevision: snapshot.editRevision === current.editRevision ? current.editRevision + 1 : snapshot.editRevision,
+        } }),
+      } });
       await tx.workspaceAudit.create({ data: { actor, action: 'product_link_updated', subjectId: id, subject: current.title, reason: input.reason } });
       return 'saved';
-    });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
     if (outcome === 'missing') return res.status(404).json({ error: 'Produk tidak ditemukan.' });
     if (outcome === 'conflict') return res.status(409).json({ error: 'Tautan sudah berubah. Muat ulang daftar produk.' });
     res.sendStatus(204);
@@ -103,14 +119,18 @@ export function adminWorkspaceRoutes(db: PrismaClient, actor: string, runtimeChe
     const id = identifier.parse(req.params.id);
     const input = z.strictObject({ reason }).parse(req.body);
     const found = await db.$transaction(async tx => {
-      const current = await tx.creatorProduct.findUnique({ where: { id }, select: { title: true } });
+      const profile = await lockProductStorefront(tx, id);
+      if (!profile) return false;
+      const current = await tx.creatorProduct.findUnique({ where: { id, profileId: profile.id }, select: { title: true } });
       if (!current) return false;
-      const updated = await tx.creatorProduct.updateMany({ where: { id, published: true }, data: { published: false } });
+      const updated = await tx.creatorProduct.updateMany({ where: { id, published: true }, data: {
+        published: false, publishedData: Prisma.DbNull, publishedPhoto: null, editRevision: { increment: 1 },
+      } });
       if (updated.count) await tx.workspaceAudit.create({
         data: { actor, action: 'product_unpublished', subjectId: id, subject: current.title, reason: input.reason },
       });
       return true;
-    });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
     if (!found) return res.status(404).json({ error: 'Produk tidak ditemukan.' });
     res.sendStatus(204);
   });
@@ -174,7 +194,9 @@ export function adminWorkspaceRoutes(db: PrismaClient, actor: string, runtimeChe
     const found = await db.$transaction(async tx => {
       const current = await tx.creatorProfile.findUnique({ where: { id }, select: { name: true } });
       if (!current) return false;
-      const updated = await tx.creatorProfile.updateMany({ where: { id, ...live }, data: { publishedDesign: Prisma.DbNull } });
+      const updated = await tx.creatorProfile.updateMany({ where: { id, ...live }, data: {
+        publishedDesign: Prisma.DbNull, publicationVersion: randomUUID(),
+      } });
       if (updated.count) await tx.workspaceAudit.create({
         data: { actor, action: 'storefront_unpublished', subjectId: id, subject: current.name, reason: input.reason },
       });

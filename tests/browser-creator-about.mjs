@@ -72,7 +72,8 @@ try {
   const identity = { tagline: 'Considered everyday finds', biography: 'A saved biography.', socialLinks: [] };
   const saved = await page.request.put(contentApi, { headers, data: { revision: null, content: identity } });
   assert.equal(saved.status(), 200);
-  assert.equal((await page.request.put(publicationApi, { headers, data: { published: true, contentRevision: (await saved.json()).revision } })).status(), 204);
+  const { publicationRevision } = await (await page.request.get(publicationApi.replace(/\/publication$/, ''))).json();
+  assert.equal((await page.request.put(publicationApi, { headers, data: { published: true, publicationRevision } })).status(), 204);
   await page.goto(aboutStudio);
   const add = async name => {
     await button(page, 'Add block').click();

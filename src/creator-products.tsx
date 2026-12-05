@@ -144,12 +144,11 @@ export function CreatorProducts({ ownerId, active, catalog, load, openPublishing
         });
       }
       setSelected([]);
-      const pendingStore = action === 'publish' && !catalog.publishedDesign;
+      const pendingStore = action === 'publish';
       setShowPublishLink(pendingStore);
       setNotice(action === 'delete' ? t('Product deleted.') : action === 'draft'
         ? ids.length > 1 ? l('Produk dipindahkan ke draf.', 'Products moved to draft.') : t('Product unpublished.')
-        : pendingStore ? l('Terbitkan etalase agar produk dapat dilihat pengunjung.', 'Publish your storefront to make these products visible.')
-          : ids.length > 1 ? l('Produk diterbitkan.', 'Products published.') : t('Product published.'));
+        : l('Terbitkan etalase agar produk dapat dilihat pengunjung.', 'Publish your storefront to make these products visible.'));
       await load();
       if (action === 'delete') requestAnimationFrame(() => add.current?.focus());
     } catch (problem) {
@@ -238,7 +237,7 @@ export function CreatorProducts({ ownerId, active, catalog, load, openPublishing
         ? <a href="/account?next=creator">{t('Sign in again')}</a>
         : <button type="button" onClick={() => { setFailure(''); void load().catch(problem => setFailure(errorMessage(problem))); }}>{t('Try again')}</button>}</p>}
       {notice && <div className="aw-notice aw-actions"><span role="status">{notice}</span>
-        {showPublishLink && !catalog.publishedDesign && <button type="button" onClick={openPublishing}>{l('Buka pengaturan etalase', 'Open storefront settings')}</button>}
+        {showPublishLink && <button type="button" onClick={openPublishing}>{l('Buka pengaturan etalase', 'Open storefront settings')}</button>}
       </div>}
       <div className="aw-card">
         <div className="aw-filter-row">
@@ -249,7 +248,7 @@ export function CreatorProducts({ ownerId, active, catalog, load, openPublishing
           <div className="aw-field"><label htmlFor="catalog-status">{t('Status')}</label>
             <select id="catalog-status" value={filter} onChange={event => { setFilter(event.target.value); resetPage(); }}>
               <option value="all">{l('Semua status', 'All statuses')}</option>
-              <option value="draft">{t('Draft')}</option><option value="published">{t('Published')}</option>
+              <option value="draft">{t('Draft')}</option><option value="published">{l('Dipilih untuk terbit', 'Selected for publication')}</option>
             </select>
           </div>
           <div className="aw-field"><label htmlFor="catalog-source">{l('Sumber', 'Source')}</label>
@@ -319,7 +318,8 @@ export function CreatorProducts({ ownerId, active, catalog, load, openPublishing
                   </div></td>
                   <td className="aw-nowrap" role="cell">{item.priceMinor != null && item.currency ? money(item.priceMinor, item.currency) : '—'}</td>
                   <td role="cell">{merchant === 'other' ? l('Lainnya', 'Other') : sources[merchant]}</td>
-                  <td role="cell"><span className="aw-badge" data-live={item.published}>{t(item.published ? 'Published' : 'Draft')}</span></td>
+                  <td role="cell"><span className="aw-badge" data-live={item.live}>{item.live ? t('Published') : item.published
+                    ? l('Siap diterbitkan', 'Ready to publish') : t('Draft')}</span></td>
                   <td role="cell"><div className="aw-table-actions creator-product-actions">
                     <button type="button" id={'edit-' + item.id} className="aw-icon-button" disabled={busy} title={t('Edit')} aria-label={t('Edit') + ' ' + item.title}
                       onClick={() => openEditor(item)}><Pencil size={16} aria-hidden="true" /></button>
