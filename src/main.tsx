@@ -20,6 +20,7 @@ import { financialProfileReturnKey } from '../shared/account.js';
 import type { PriceInbox } from '../shared/prices.js';
 import { BookmarkArt, Icon, Loading, ProductMedia } from './visual.js';
 import { isInternalNavigationClick, navigateTo, prefetchInternalNavigation } from './navigation.js';
+import { creatorWebsitePattern, matchCreatorWebsite } from '../shared/creator-website.js';
 import './styles.css';
 import './consumer.css';
 
@@ -36,7 +37,7 @@ const PurchaseTools = lazy(() => import('./intelligence.js').then(({ PurchaseToo
 const AccountAdmin = lazy(() => import('./account-admin.js').then(({ AccountAdmin }) => ({ default: AccountAdmin })));
 const AdminCenter = lazy(() => import('./admin.js').then(({ AdminCenter }) => ({ default: AdminCenter })));
 const CreatorWorkspace = lazy(() => import('./creator-workspace.js').then(({ CreatorWorkspace }) => ({ default: CreatorWorkspace })));
-const LiveCreatorStorefront = lazy(() => import('./creator-workspace.js').then(({ LiveCreatorStorefront }) => ({ default: LiveCreatorStorefront })));
+const CreatorWebsite = lazy(() => import('./creator-website.js').then(({ CreatorWebsite }) => ({ default: CreatorWebsite })));
 const CreatorAccess = lazy(() => import('./creator-access.js').then(({ CreatorAccess }) => ({ default: CreatorAccess })));
 const CreatorStorefront = lazy(() => import('./creator-storefront.js').then(({ CreatorStorefront }) => ({ default: CreatorStorefront })));
 const CreatorLanding = lazy(() => import('./creator.js').then(({ CreatorLanding }) => ({ default: CreatorLanding })));
@@ -466,7 +467,7 @@ function App() {
     sessionCache.lists = null;
     sessionCache.identity = null;
     announceAuthChange();
-    location.replace('/?auth=signed-out');
+    location.replace('/app?auth=signed-out');
   }
 
   function requestSignOut() {
@@ -486,7 +487,7 @@ function App() {
     return <div className="site consumer">{renderHeader()}{sessionError ? <main className="account-route-panel">
       <p role="alert">{t('Could not load your account. Try again.')}</p>
       <button type="button" onClick={() => setSessionAttempt(value => value + 1)}>{t('Try again')}</button>
-      <a href="/">{t('Back to wishlists')}</a>
+      <a href="/app">{t('Back to wishlists')}</a>
     </main> : <RouteLoading label="Preparing your account…" />}</div>;
   }
 
@@ -494,7 +495,7 @@ function App() {
     return <div className="site consumer">
       {renderHeader()}
       <AccountSignInPage status={accountStatus} notice={notice} update={setAccountStatus}
-        close={() => navigateTo(new URLSearchParams(location.search).get('next') === 'creator' ? '/creator' : '/', { replace: true })} />
+        close={() => navigateTo(new URLSearchParams(location.search).get('next') === 'creator' ? '/creator' : '/app', { replace: true })} />
     </div>;
   }
 
@@ -687,11 +688,12 @@ function normalizeLocation() {
 }
 
 function isMainRoute(pathname: string) {
-  return !/^\/admin\/?$/u.test(pathname) &&
+  return pathname !== '/' &&
+    !/^\/admin\/?$/u.test(pathname) &&
     !/^\/creator\/?$/u.test(pathname) &&
     !/^\/creator\/studio\/?$/u.test(pathname) &&
     !/^\/creator\/demo\/?$/u.test(pathname) &&
-    !/^\/store\/[^/]+\/?$/u.test(pathname);
+    !creatorWebsitePattern.test(pathname);
 }
 
 function ApplicationRouter() {
@@ -701,9 +703,9 @@ function ApplicationRouter() {
   const mainRoute = isMainRoute(pathname);
   const adminRoute = /^\/admin\/?$/u.test(pathname);
   const creatorStudioRoute = /^\/creator\/studio\/?$/u.test(pathname);
-  const storefrontRoute = /^\/store\/[^/]+\/?$/u.test(pathname);
+  const storefrontRoute = matchCreatorWebsite(pathname);
   const demoRoute = /^\/creator\/demo\/?$/u.test(pathname);
-  const creatorRoute = /^\/creator\/?$/u.test(pathname);
+  const creatorRoute = pathname === '/' || /^\/creator\/?$/u.test(pathname);
 
   useEffect(() => {
     function syncLocation() {
@@ -749,7 +751,9 @@ function ApplicationRouter() {
     {creatorStudioRoute && <Suspense fallback={<RouteLoading label="Preparing the studio…" />}>
       <CreatorAccess studio={(ownerId, draft) => <CreatorWorkspace key={ownerId} ownerId={ownerId} draft={draft} />} />
     </Suspense>}
-    {storefrontRoute && <Suspense fallback={<RouteLoading label="Loading storefront…" storefront />}><LiveCreatorStorefront /></Suspense>}
+    {storefrontRoute && <Suspense fallback={<RouteLoading label="Loading storefront…" storefront />}>
+      <CreatorWebsite key={storefrontRoute.handle} {...storefrontRoute} search={address.search} />
+    </Suspense>}
     {demoRoute && <Suspense fallback={<RouteLoading label="Loading storefront…" storefront />}><CreatorStorefront /></Suspense>}
     {creatorRoute && <Suspense fallback={<RouteLoading label="Loading creator page…" />}>
       {new URLSearchParams(address.search).get('onboard') === '1' ? <CreatorAccess studio={() => null} /> : <CreatorLanding />}

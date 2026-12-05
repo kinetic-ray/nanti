@@ -32,7 +32,7 @@ try {
   const readiness = await page.request.get('/api/health');
   assert.equal(readiness.ok(), true);
   assert.equal((await readiness.json()).status, 'ready');
-  await page.goto('/');
+  await page.goto('/app');
   await page.getByRole('button', { name: 'Buat wishlist', exact: true }).click();
   const category = page.getByRole('dialog', { name: 'Kategori wishlist baru', exact: true });
   await category.getByLabel('Nama kategori wishlist').fill('Tokopedia import E2E fixture');

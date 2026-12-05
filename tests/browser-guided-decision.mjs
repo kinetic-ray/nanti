@@ -63,7 +63,7 @@ try {
     }[path] ?? [] });
   });
 
-  await page.goto('/');
+  await page.goto('/app');
   await page.getByRole('heading', { name: item.name }).waitFor().catch(async error => {
     throw new Error(`${await page.locator('body').innerText()}\n${errors.join('\n')}`, { cause: error });
   });

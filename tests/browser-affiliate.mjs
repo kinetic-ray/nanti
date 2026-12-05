@@ -71,7 +71,7 @@ async function axe() {
 try {
   assert.equal((await shopper.request.post('/api/account/password/login', { headers, data: { email, password } })).status(), 204);
   await shopper.route(image, route => route.fulfill({ contentType: 'image/jpeg', body: jpeg }));
-  await shopper.goto('/');
+  await shopper.goto('/app');
   await button(shopper, 'Buat wishlist').click();
   const category = dialog(shopper, 'Kategori wishlist baru');
   await category.getByLabel('Nama kategori wishlist').fill('Private browser wishlist');

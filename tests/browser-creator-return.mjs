@@ -26,6 +26,9 @@ try {
         : { status: 401, json: { error: 'Sign in to continue.' } });
       case '/api/account/creator/design': return route.fulfill({ json: { design: null } });
       case '/api/account/creator/catalog': return route.fulfill({ json: { ...profile, products: [] } });
+      case '/api/account/creator/catalog/content': return route.fulfill({ json: {
+        revision: null, content: { version: 1, tagline: '', biography: '', socialLinks: [], about: [] },
+      } });
       case '/api/account/logout':
         logoutRequests++;
         return route.fulfill({ status: 204 });
@@ -37,14 +40,14 @@ try {
   const dialogs = page.locator('dialog[open]');
   const noDialog = async () => assert.equal(await dialogs.count(), 0);
   const signedInHome = async () => {
-    await page.waitForURL(url => url.pathname === '/');
+    await page.waitForURL(url => url.pathname === '/app');
     await page.getByRole('heading', { name: /save it now/i }).waitFor();
     await page.getByRole('button', { name: 'Profile menu' }).waitFor();
     await noDialog();
   };
 
   authenticated = false;
-  await page.goto('/?auth=failed');
+  await page.goto('/app?auth=failed');
   await page.waitForFunction(() => location.search === '');
   await page.getByRole('heading', { name: /save it now/i }).waitFor();
   await noDialog();

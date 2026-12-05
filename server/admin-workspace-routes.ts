@@ -90,7 +90,7 @@ export function adminWorkspaceRoutes(db: PrismaClient, actor: string, runtimeChe
       if (!current) return 'missing';
       if (current.url !== input.expectedUrl) return 'conflict';
       if (current.url === input.url) return 'saved';
-      await tx.creatorProduct.update({ where: { id }, data: { url: input.url } });
+      await tx.creatorProduct.update({ where: { id }, data: { url: input.url, editRevision: { increment: 1 } } });
       await tx.workspaceAudit.create({ data: { actor, action: 'product_link_updated', subjectId: id, subject: current.title, reason: input.reason } });
       return 'saved';
     });

@@ -72,7 +72,7 @@ try {
   const readiness = await page.request.get('/api/health');
   assert.equal(readiness.ok(), true);
   assert.equal((await readiness.json()).status, 'ready');
-  await page.goto('/');
+  await page.goto('/app');
   await button(page, 'Buat wishlist').click();
   const wishlist = modal('Kategori wishlist baru');
   await wishlist.getByLabel('Nama kategori wishlist').fill('MVP browser fixture');

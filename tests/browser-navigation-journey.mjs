@@ -28,7 +28,7 @@ try {
     await page.route('**/api/session', route => route.fulfill({ json: [] }));
     await page.route('**/api/account', route => route.fulfill({ json: { account: null } }));
     await page.route('**/api/prices/alerts', route => route.fulfill({ json: { alerts: [], unread: 0 } }));
-    await page.goto('/');
+    await page.goto('/app');
     const controls = page.locator('.masthead-controls');
     await controls.waitFor();
     assert.deepEqual(await controls.locator(':scope > *').evaluateAll(nodes => nodes.map(node =>

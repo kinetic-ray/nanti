@@ -83,7 +83,7 @@ async function open(context) {
   page.on('pageerror', error => errors.push(error.message));
   await Promise.all([
     page.waitForResponse(response => new URL(response.url()).pathname === '/api/session' && response.ok()),
-    page.goto('/'),
+    page.goto('/app'),
   ]);
   const owner = (await context.cookies()).find(cookie => cookie.name === 'nanti');
   if (owner) guestOwners.add(decodeURIComponent(owner.value).slice(2).split('.')[0]);
@@ -112,6 +112,17 @@ try {
   });
   const first = await device(360);
   const guest = await open(first);
+  assert.equal((await guest.request.get('/share?url=https%3A%2F%2Fexample.com%2Fitem')).status(), 200,
+    'the PWA share target must load the consumer app directly');
+  const manifest = await guest.request.get('/manifest.webmanifest');
+  assert.equal(manifest.ok(), true);
+  assert.equal((await manifest.json()).start_url, '/app');
+  const landing = await first.newPage();
+  await landing.goto('/');
+  await visible(landing.getByRole('heading', { level: 1, name: /Semua link/u }));
+  await landing.getByRole('link', { name: 'Ke Nanti', exact: true }).click();
+  await landing.waitForURL(url => url.pathname === '/app');
+  await landing.close();
   const signInEntry = button(guest, 'Masuk');
   await signInEntry.press('Enter');
   const signIn = modal(guest, 'Masuk ke Nanti');
@@ -157,10 +168,12 @@ try {
 
   await signInEntry.click();
   await button(signIn, 'Lanjut dengan Google').click();
-  const account = guest.getByRole('main').filter({ has: guest.getByRole('heading', { name: 'Profil saya', exact: true }) });
+  const account = guest.locator('.aw[data-workspace=account]');
+  await visible(account.getByRole('main').getByRole('heading', { name: 'Informasi akun', exact: true }));
   await visible(account.getByRole('heading', { name: 'Pindahkan data tamu', exact: true }));
   assert.equal(await list.isVisible(), false);
   await audit(guest, '360px Indonesian import');
+  await button(account, 'Menu akun').click();
   await account.getByRole('link', { name: 'Kembali ke wishlist', exact: true }).click();
   await visible(button(guest, 'Menu profil'));
   assert.equal(await list.isVisible(), false);
@@ -183,7 +196,9 @@ try {
     await guest.waitForFunction(() => location.hash === '');
     await audit(guest, `360px signed-in ${mode}`);
     await recovery.getByRole('link', { name: 'Kembali ke akun', exact: true }).click();
-    await visible(account.getByRole('link', { name: 'Creator Studio' }));
+    await button(account, 'Menu akun').click();
+    await visible(account.getByRole('link', { name: 'Creator Studio', exact: true }));
+    await visible(account.getByRole('main').getByRole('link', { name: 'Buka Creator Studio', exact: true }));
   }
   await account.getByRole('link', { name: 'Kembali ke wishlist', exact: true }).click();
   await account.waitFor({ state: 'hidden' });
@@ -300,7 +315,12 @@ try {
   await visible(english.getByRole('heading', { name: 'Wishlist tamu', exact: true }));
   assert.equal(await english.locator('html').getAttribute('lang'), 'en');
   await english.goto('/account');
-  const profile = english.getByRole('main').filter({ has: english.getByRole('heading', { name: 'My profile', exact: true }) });
+  const profile = english.locator('.aw[data-workspace=account]');
+  async function accountSection(page, navigationLabel, drawerLabel, sectionLabel) {
+    await button(page, navigationLabel).click();
+    await page.getByRole('dialog', { name: drawerLabel }).getByRole('link', { name: sectionLabel, exact: true }).click();
+  }
+  await visible(profile.getByRole('heading', { name: 'Account information', exact: true }));
   await button(profile, 'Edit').click();
   await profile.getByRole('textbox', { name: 'Display name', exact: true }).fill('Shared profile');
   await button(profile, 'Save name').click();
@@ -312,7 +332,7 @@ try {
   await english.setViewportSize({ width: 390, height: 800 });
   const sibling = await open(second);
   await visible(sibling.getByRole('heading', { name: 'Wishlist tamu', exact: true }));
-  await profile.getByRole('link', { name: 'Financial profile', exact: true }).click();
+  await accountSection(english, 'Open navigation', 'Workspace navigation', 'Financial profile');
   await profile.getByRole('button', { name: /Savings target/ }).click();
   await profile.getByRole('textbox', { name: /save each month/i }).fill('1250000');
   await button(profile, 'Save').click();
@@ -320,13 +340,13 @@ try {
   await english.reload();
   await visible(profile.getByRole('button', { name: /Savings target.*1[.,]250[.,]000/ }));
   assert.equal((await db.financialProfile.findUniqueOrThrow({ where: { userId: accountIdentity.userId } })).savings.monthlyAmount, '1250000');
-  await profile.getByRole('link', { name: 'Security', exact: true }).click();
+  await accountSection(english, 'Open navigation', 'Workspace navigation', 'Security');
   await visible(profile.getByText('Google', { exact: true }));
   assert.equal(await profile.getByText('Change password', { exact: true }).count(), 0);
   await profile.getByText('Active sessions', { exact: true }).click();
   await visible(profile.getByText('This session', { exact: true }));
   await button(profile, 'Sign out on this device').click();
-  await english.waitForURL(url => url.pathname === '/');
+  await english.waitForURL(url => url.pathname === '/app');
   await visible(button(english, 'Sign in'));
   await english.goto('/account');
   await visible(accountEntry(english, 'Sign in to Nanti'));
@@ -387,7 +407,7 @@ try {
   assert.equal(new URL(creator.url()).pathname, '/creator/studio');
   await button(creator, 'Menu akun').click();
   await creator.getByRole('link', { name: 'Kembali ke wishlist', exact: true }).click();
-  await creator.waitForURL(url => url.pathname === '/');
+  await creator.waitForURL(url => url.pathname === '/app');
   await visible(button(creator, 'Menu profil'));
   assert.equal(await creator.locator('dialog[open]').count(), 0);
   await creator.close();
@@ -399,7 +419,7 @@ try {
   await button(accountEntry(recovered, 'Sign in to Nanti'), 'Continue with Google').click();
   await recovered.waitForURL('**/account?section=financial-profile');
   await visible(recovered.getByRole('button', { name: /Savings target.*1[.,]250[.,]000/ }));
-  await account.getByRole('link', { name: 'Keamanan', exact: true }).click();
+  await accountSection(guest, 'Buka navigasi', 'Navigasi ruang kerja', 'Keamanan');
   const listed = guest.waitForResponse(response => new URL(response.url()).pathname === '/api/account/sessions');
   await account.getByText('Sesi aktif', { exact: true }).click();
   const sessionsResponse = await listed;
@@ -444,7 +464,7 @@ try {
     await signIn.locator('button[type="submit"]').click();
     await page.getByRole('heading', { name: 'Informasi akun', exact: true }).waitFor();
     await visible(page.getByText('Email terverifikasi', { exact: true }));
-    await page.getByRole('link', { name: 'Keamanan', exact: true }).click();
+    await accountSection(page, 'Buka navigasi', 'Navigasi ruang kerja', 'Keamanan');
     const change = page.locator('.account-security details').filter({ hasText: 'Ubah kata sandi' });
     await change.locator('summary').click();
     await change.getByRole('button', { name: 'Ubah kata sandi', exact: true }).click();

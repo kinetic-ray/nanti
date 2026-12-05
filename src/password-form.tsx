@@ -114,7 +114,7 @@ export function PasswordForm({ delivery, signedIn, creator, busy, setPasswordBus
       if (mode === 'login') {
         location.replace(creator ? '/creator?onboard=1&auth=signed-in' :
           returnToFinancialProfile ? '/account/financial-profile?auth=signed-in' :
-            returnToAccountAfterSignIn ? '/account?auth=signed-in' : '/?auth=signed-in');
+            returnToAccountAfterSignIn ? '/account?auth=signed-in' : '/app?auth=signed-in');
         return;
       }
       if (mode === 'change' || mode === 'changeEmail') {
@@ -198,7 +198,7 @@ export function PasswordForm({ delivery, signedIn, creator, busy, setPasswordBus
         </form>}
         {notice && <p className={failed ? 'error' : undefined} role={failed ? 'alert' : 'status'}>{t(notice)}</p>}
         {!signedIn && !entryMode && <div className="actions">
-          {returnToAccount ? <a href="/account">{t('Back to account')}</a> :
+          {returnToAccount ? <a href="/account" onClick={event => event.stopPropagation()}>{t('Back to account')}</a> :
             !entryMode && <button type="button" disabled={busy} onClick={() => switchMode('login')}>{t('Back to sign in')}</button>}
         </div>}
         {entryMode && alternatives}

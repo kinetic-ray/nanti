@@ -9,19 +9,19 @@
 body:has(.consumer) { background: #f8f6fc; }
 
 .consumer {
-  --ink: #241a3e;
-  --muted: #615774;
-  --accent: #5335aa;
+  --ink: var(--nanti-color-ink);
+  --muted: var(--nanti-color-muted);
+  --accent: var(--nanti-color-primary);
   --accent-strong: #392374;
   --plum: #30214e;
-  --paper: #fff;
-  --line: #e6dff0;
-  --field: #897d9d;
-  --wash: #efe8fc;
+  --paper: var(--nanti-color-surface);
+  --line: var(--nanti-color-divider);
+  --field: var(--nanti-color-field);
+  --wash: var(--nanti-color-accent-surface);
   --mint: #cef5e1;
   --mint-ink: #205440;
-  --danger: #982440;
-  --focus: #275db4;
+  --danger: var(--nanti-color-danger);
+  --focus: var(--nanti-color-focus);
   --radius: .75rem;
   --card-radius: 1.25rem;
   --shadow: 0 6px 24px #30214e0a;
@@ -1604,7 +1604,8 @@ a.merchant {
   overflow: hidden;
   padding: 0;
   margin: 0;
-  min-height: 0;
+  min-block-size: 1.5rem;
+  min-inline-size: 1.5rem;
   border: 0;
   background: transparent;
   box-shadow: none;
@@ -1614,6 +1615,21 @@ a.merchant {
   white-space: normal;
   overflow-wrap: anywhere;
   cursor: pointer;
+}
+
+.consumer .product-body > a.merchant {
+  display: inline-grid;
+  align-content: center;
+  min-block-size: 1.5rem;
+  min-inline-size: 1.5rem;
+}
+
+@media (pointer: coarse) {
+  .consumer button.wishlist-product-title,
+  .consumer .product-body > a.merchant {
+    min-block-size: 2.75rem;
+    min-inline-size: 2.75rem;
+  }
 }
 
 .consumer button.wishlist-product-title:hover {

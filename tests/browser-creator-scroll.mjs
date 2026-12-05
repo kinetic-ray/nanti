@@ -49,8 +49,8 @@ try {
     // Keep this fixture focused on scroll behavior. The catalog browser suite
     // separately verifies Studio access and publication against MySQL.
     await page.route('**/api/account/creator', route => route.fulfill({ json: { profile: { id: 'scroll-fixture', name: 'Studio Sore' } } }));
-    await page.route('**/api/account/creator/design', route => route.fulfill({ json: { design: null } }));
-    await page.route('**/api/account/creator/catalog', route => route.fulfill({ json: {
+    await page.route(url => url.pathname === '/api/account/creator/design', route => route.fulfill({ json: { design: null } }));
+    await page.route(url => url.pathname === '/api/account/creator/catalog', route => route.fulfill({ json: {
       name: 'Studio Sore', handle: 'scroll-fixture', publishedDesign: null,
       products: Array.from({ length: 12 }, (_, i) => ({
         id: String(i), title: 'Product ' + i, url: 'https://example.com/product/' + i, description: '',
@@ -117,8 +117,9 @@ try {
     await wheel([80, -80]);
 
     if (mobile) await page.locator('.studio-mobile-switch button').first().click();
-    await page.getByRole('button', { name: 'Kontras', exact: true }).click();
-    await page.getByRole('button', { name: 'Gunakan setelan gaya', exact: true }).click();
+    const contrast = page.getByRole('button', { name: 'Kontras', exact: true });
+    await contrast.click();
+    assert.equal(await contrast.getAttribute('aria-pressed'), 'true');
     await page.getByRole('button', { name: 'Sesuaikan detail', exact: true }).click();
     await page.locator('.studio-tabs button').nth(1).click();
     await page.locator('.studio-settings .studio-choice-grid').first().locator('button').nth(1).click();

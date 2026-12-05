@@ -5,6 +5,7 @@ import { api, errorMessage } from './api.js';
 import { LanguagePicker, useLocale } from './locale.js';
 import type { Message } from './messages.js';
 import { navigateTo } from './navigation.js';
+import { creatorDraftRequest } from './creator-drafts.js';
 
 type State = { profile: { id: string; name: string } | null; continued: boolean };
 
@@ -46,7 +47,7 @@ export function CreatorAccess({ studio }: { studio: (id: string, draft: unknown)
         else {
           if (inStudio && data.profile) {
             try {
-              const result = await api<{ design: unknown }>('/account/creator/design', { signal: controller.signal });
+              const result = await api<{ design: unknown }>(creatorDraftRequest('/account/creator/design', data.profile.id), { signal: controller.signal });
               if (!controller.signal.aborted) setDraft(result.design);
             } catch (failure) {
               if (controller.signal.aborted) return;

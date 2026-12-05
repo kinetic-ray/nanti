@@ -123,7 +123,7 @@ export function accountRoutes(accounts: Accounts, providers: OAuthProviders, sec
     const configured = providers[provider];
     const incoming = callbackInput.safeParse(provider === 'apple' ? req.body : req.query);
     const browser = token.safeParse(req.cookies[attemptCookie(provider)]);
-    let destination: string = '/';
+    let destination: string = '/app';
     const finish = (status: string) => {
       const query = new URLSearchParams({ auth: status });
       res.redirect(303, `${destination}${destination.includes('?') ? '&' : '?'}${query}`);
@@ -337,16 +337,18 @@ export function accountRoutes(accounts: Accounts, providers: OAuthProviders, sec
   api.get('/creator/design', async (req, res) => {
     const current = await session(req);
     if (!current) return unauthorized(res);
-    const profile = await accounts.creatorDesign(current.userId);
-    if (!profile) { res.status(403).json({ error: 'Create a Creator profile first.' }); return; }
+    const expectedProfile = z.uuid().optional().parse(req.query.creatorProfileId);
+    const profile = await accounts.creatorDesign(current.userId, expectedProfile);
+    if (!profile) { res.status(403).json({ error: expectedProfile ? 'Sign in to continue.' : 'Create a Creator profile first.' }); return; }
     res.json({ design: profile.page?.design ?? null });
   });
   api.put('/creator/design', limit, async (req, res) => {
     const current = await session(req);
     if (!current) return unauthorized(res);
+    const expectedProfile = z.uuid().optional().parse(req.query.creatorProfileId);
     const { design } = z.strictObject({ design: z.record(z.string(), z.unknown()) }).parse(req.body);
-    if (!await accounts.saveCreatorDesign(current.userId, validateDesign(design))) {
-      res.status(403).json({ error: 'Create a Creator profile first.' });
+    if (!await accounts.saveCreatorDesign(current.userId, validateDesign(design), expectedProfile)) {
+      res.status(403).json({ error: expectedProfile ? 'Sign in to continue.' : 'Create a Creator profile first.' });
       return;
     }
     res.sendStatus(204);

@@ -1,12 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLocale } from './locale.js';
 import { CreatorStorefront, demoProducts, studioSoreExample } from './creator-storefront.js';
+import { applyWebsiteTheme, websiteThemes } from '../shared/creator-theme.js';
+import { defaultDesign } from './creator-design.js';
 import './creator.css';
 
 export function CreatorLanding() {
   const { language, setLanguage, t } = useLocale();
   const id = language === 'id';
   const [coffeeOpen, setCoffeeOpen] = useState(false);
+  const [sampleTheme, setSampleTheme] = useState<keyof typeof websiteThemes>('editorial');
   useEffect(() => {
     const nodes = document.querySelectorAll<HTMLElement>('.creator-page [data-reveal]');
     if (!('IntersectionObserver' in window) || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
@@ -43,7 +46,7 @@ export function CreatorLanding() {
     <header className="creator-header">
       <a className="creator-logo" href="/" aria-label="Nanti home">nanti<span>.</span><small>CREATOR</small></a>
       <nav aria-label={id ? 'Navigasi kreator' : 'Creator navigation'}><a href="#manifesto">{id ? 'Tentang' : 'About'}</a><a href="#cara-kerja">{id ? 'Cara kerja' : 'How it works'}</a><a href="/creator/demo">{id ? 'Etalase contoh' : 'Sample storefront'}</a></nav>
-      <div className="creator-header-actions"><button className="creator-language-toggle" type="button" onClick={() => setLanguage(id ? 'en' : 'id')} aria-label={id ? 'Switch to English' : 'Ganti ke Bahasa Indonesia'} title={id ? 'English' : 'Bahasa Indonesia'}>{id ? 'EN' : 'ID'}</button><a className="creator-back" href="/">{id ? 'Ke Nanti' : 'Open Nanti'} <span aria-hidden="true">↗</span></a></div>
+      <div className="creator-header-actions"><button className="creator-language-toggle" type="button" onClick={() => setLanguage(id ? 'en' : 'id')} aria-label={id ? 'Switch to English' : 'Ganti ke Bahasa Indonesia'} title={id ? 'English' : 'Bahasa Indonesia'}>{id ? 'EN' : 'ID'}</button><a className="creator-back" href="/app">{id ? 'Ke Nanti' : 'Open Nanti'} <span aria-hidden="true">↗</span></a></div>
     </header>
     <main>
       <section className="creator-hero" aria-labelledby="creator-title">
@@ -66,6 +69,23 @@ export function CreatorLanding() {
         <p className="creator-showcase-note">{t('Fictional creator and sample products.')}</p>
       </section>
 
+      <section className="creator-theme-showcase" aria-labelledby="creator-theme-title" data-reveal>
+        <div className="creator-theme-intro">
+          <h2 id="creator-theme-title">{id ? 'Etalasemu, gayamu.' : 'Your storefront, your style.'}</h2>
+          <p>{id ? 'Coba empat tampilan untuk etalase Studio Sore. Pilihan ini bisa kamu ubah lagi di Studio.' : 'Explore four looks for the Studio Sore storefront. You can change your choice later in Studio.'}</p>
+        </div>
+        <div className="creator-theme-choices" role="group" aria-label={id ? 'Pilih tema contoh' : 'Choose a sample theme'}>
+          {(Object.keys(websiteThemes) as Array<keyof typeof websiteThemes>).map(name => <button
+            key={name} type="button" aria-pressed={sampleTheme === name} onClick={() => setSampleTheme(name)}>
+            <span className="creator-theme-swatch" style={{ background: websiteThemes[name].palette.canvas, color: websiteThemes[name].palette.ink }} aria-hidden="true">Aa</span>
+            <strong>{websiteThemes[name].label}</strong>
+            <span>{websiteThemes[name].description[language]}</span>
+          </button>)}
+        </div>
+        <div className="creator-theme-preview"><CreatorStorefront design={applyWebsiteTheme(defaultDesign, sampleTheme)} embedded /></div>
+        <a className="creator-secondary" href="/creator/demo">{id ? 'Buka etalase contoh' : 'Open sample storefront'} ↗</a>
+      </section>
+
       <section id="cara-kerja" className="creator-process" data-reveal>
         <div className="creator-process-title"><h2>{id ? <>Pilih.<br/>Rapikan.<br/><em>Biar dicari.</em></> : <>Pick.<br/>Arrange.<br/><em>Share.</em></>}</h2></div>
         <div className="creator-process-list">
@@ -82,7 +102,7 @@ export function CreatorLanding() {
       <section className="creator-end" data-reveal><h2>{id ? <>Biar link-nya rapi.<br/><em>Yang nanya juga happy.</em></> : <>Organized links.<br/><em>Easy to find.</em></>}</h2><p>{id ? 'Tambahkan produk, atur tampilan, lalu bagikan tautan etalasemu.' : 'Add products, style your storefront, and share your link.'}</p><div><a className="creator-primary" href="/creator?onboard=1">{id ? 'Buat Nanti Creator' : 'Become a Nanti Creator'} ↗</a><a className="creator-secondary" href="/creator/demo">{id ? 'Lihat etalase demo' : 'View demo storefront'} ↗</a></div></section>
     </main>
     {coffeeOpen && <div className="creator-coffee-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) setCoffeeOpen(false); }}><section className="creator-coffee-dialog" role="dialog" aria-modal="true" aria-labelledby="creator-coffee-title"><button type="button" className="creator-coffee-close" onClick={() => setCoffeeOpen(false)} aria-label={id ? 'Tutup jendela traktir kopi' : 'Close coffee support dialog'} title={id ? 'Tutup' : 'Close'}><span aria-hidden="true">×</span></button><span className="creator-free-tag">{id ? 'DUKUNGAN SUKARELA' : 'OPTIONAL SUPPORT'}</span><h2 id="creator-coffee-title">{id ? 'Mau traktir kopi?' : 'Coffee for the developer?'}</h2><p>{id ? 'Makasih sudah mencoba Nanti. Dukungan ini sepenuhnya opsional dan tidak memengaruhi fitur gratis.' : 'Thanks for trying Nanti. Supporting is completely optional and does not affect free features.'}</p><div className="creator-coffee-methods"><div className="creator-coffee-method"><span className="creator-coffee-method-icon" aria-hidden="true">▦</span><div><strong>QRIS</strong><p>{id ? 'Bayar dengan nominal pilihanmu.' : 'Choose any amount to contribute.'}</p></div><span className="creator-coffee-unavailable">{id ? 'Segera hadir' : 'Coming soon'}</span></div><div className="creator-coffee-method"><span className="creator-coffee-method-icon" aria-hidden="true">↗</span><div><strong>{id ? 'Buka link sponsor' : 'Visit a sponsor link'}</strong><p>{id ? 'Dukung tanpa mengeluarkan uang.' : 'Support without spending money.'}</p></div><span className="creator-coffee-unavailable">{id ? 'Segera hadir' : 'Coming soon'}</span></div></div><button type="button" className="creator-coffee-dismiss" onClick={() => setCoffeeOpen(false)}>{id ? 'Nanti saja' : 'Maybe later'}</button></section></div>}
-    <footer className="creator-footer"><span>nanti<span className="creator-purple">.</span> creator</span><span>© 2026 NANTI / {id ? 'MASIH DALAM PENGEMBANGAN' : 'WORK IN PROGRESS'}</span><a href="/">{id ? 'KEMBALI KE NANTI' : 'BACK TO NANTI'} ↗</a></footer>
+    <footer className="creator-footer"><span>nanti<span className="creator-purple">.</span> creator</span><span>© 2026 NANTI / {id ? 'MASIH DALAM PENGEMBANGAN' : 'WORK IN PROGRESS'}</span><a href="/app">{id ? 'KEMBALI KE NANTI' : 'BACK TO NANTI'} ↗</a></footer>
   </div>;
 }
 

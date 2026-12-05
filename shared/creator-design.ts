@@ -1,3 +1,6 @@
+import { applyWebsiteTheme, isWebsiteTheme, websiteThemes } from './creator-theme.js';
+import type { WebsiteTheme } from './creator-theme.js';
+
 export type CreatorTheme = 'editorial' | 'utility' | 'gallery';
 export type LayoutPreset = 'simple' | 'bold' | 'elegant' | 'dynamic' | 'magazine' | 'playful';
 /** Kept in saved drafts so designs created before version 2 still round-trip safely. */
@@ -9,6 +12,8 @@ export type CreatorSection = 'profile' | 'hero' | 'collections' | 'products';
 
 export type CreatorDesign = {
   version: 2;
+  /** Optional curated website direction. Legacy v2 designs keep their existing fields. */
+  websiteTheme?: WebsiteTheme;
   /** Canonical palette choice. `theme` is retained as a compatibility alias. */
   colorPreset: CreatorTheme;
   theme: CreatorTheme;
@@ -61,11 +66,14 @@ export function validateDesign(value: unknown): CreatorDesign {
   const v = value as Partial<CreatorDesign> & { version?: unknown; colorPreset?: unknown; layoutPreset?: unknown };
   const pick = <T extends string>(candidate: unknown, options: readonly T[], fallback: T): T =>
     typeof candidate === 'string' && options.includes(candidate as T) ? candidate as T : fallback;
-  const colorPreset = pick(v.colorPreset ?? v.theme, ['editorial', 'utility', 'gallery'], 'editorial');
-  const base = presets[colorPreset];
-  const layoutPreset = pick(v.layoutPreset, ['simple', 'bold', 'elegant', 'dynamic', 'magazine', 'playful'],
-    legacyLayouts[pick(v.layoutPersonality, ['minimalist', 'editorial', 'brutalist', 'gallery'], base.layoutPersonality)]);
-  const recipe = layoutRecipes[layoutPreset];
+  const websiteTheme = isWebsiteTheme(v.websiteTheme) ? v.websiteTheme : undefined;
+  const colorPreset = pick(v.colorPreset ?? v.theme, ['editorial', 'utility', 'gallery'],
+    websiteTheme ? websiteThemes[websiteTheme].colorPreset : 'editorial');
+  const base = websiteTheme ? applyWebsiteTheme(presets[colorPreset], websiteTheme) : presets[colorPreset];
+  const legacyLayout = typeof v.layoutPersonality === 'string' && Object.hasOwn(legacyLayouts, v.layoutPersonality)
+    ? legacyLayouts[v.layoutPersonality] : base.layoutPreset;
+  const layoutPreset = pick(v.layoutPreset, ['simple', 'bold', 'elegant', 'dynamic', 'magazine', 'playful'], legacyLayout);
+  const recipe = websiteTheme && layoutPreset === base.layoutPreset ? base : layoutRecipes[layoutPreset];
   const validColor = (color: unknown, fallback: string) => typeof color === 'string' && /^#[0-9a-fA-F]{6}$/u.test(color) ? color : fallback;
   const sections: CreatorSection[] = Array.isArray(v.sections)
     ? [...new Set(v.sections.filter((section): section is CreatorSection => validSections.includes(section as CreatorSection)))]
@@ -73,6 +81,7 @@ export function validateDesign(value: unknown): CreatorDesign {
 
   return {
     version: 2,
+    ...(websiteTheme && { websiteTheme }),
     colorPreset,
     theme: colorPreset,
     layoutPreset,
@@ -117,6 +126,7 @@ export function applyColorPreset(current: CreatorDesign, preset: CreatorTheme, p
   } : {};
   return validateDesign({
     ...current,
+    websiteTheme: undefined,
     colorPreset: preset,
     theme: preset,
     accent: palette.accent,

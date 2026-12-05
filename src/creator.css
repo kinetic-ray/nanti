@@ -179,6 +179,19 @@ body:has(.creator-page){background:#f6f5fc}
 }
 
 /* The Instagram stages hand off to the real storefront. */
+.creator-theme-showcase{padding:clamp(3rem,7vw,6rem) 0;display:grid;gap:1.5rem}
+.creator-theme-intro{max-width:42rem}
+.creator-theme-intro h2{font-size:clamp(2rem,5vw,4.75rem);letter-spacing:-.06em;line-height:1.05;margin:0 0 .75rem}
+.creator-theme-intro p{line-height:1.6;color:var(--muted);margin:0}
+.creator-theme-choices{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.75rem}
+.creator-theme-choices button{display:grid;text-align:left;gap:.4rem;align-content:start;min-height:10rem;padding:1rem;border:1px solid var(--line);background:white;color:var(--ink);font:inherit;cursor:pointer}
+.creator-theme-choices button[aria-pressed="true"]{outline:3px solid var(--brand);outline-offset:2px}
+.creator-theme-choices button:focus-visible{outline:3px solid #275db4;outline-offset:2px}
+.creator-theme-choices button>span:last-child{font-size:.8rem;line-height:1.45;color:var(--muted)}
+.creator-theme-swatch{display:grid;place-items:center;width:3.5rem;height:3.5rem;border:1px solid currentColor;font-family:Georgia,serif;font-size:1.25rem}
+.creator-theme-preview{height:min(36rem,70vh);overflow:auto;border:1px solid var(--line);background:white}
+.creator-theme-showcase>.creator-secondary{justify-self:start}
+@media(max-width:700px){.creator-theme-choices{grid-template-columns:repeat(2,minmax(0,1fr))}.creator-theme-preview{height:30rem}}
 .creator-showcase { container: creator-walkthrough / inline-size; }
 .creator-showcase-head { text-align: center; }
 .creator-showcase-head > p { margin-inline: auto; }

@@ -115,7 +115,7 @@ export function AccountWorkspace({
       secondaryActions={<LanguagePicker />}
       accountActions={
         <>
-          <a href="/">
+          <a href="/app">
             <ArrowLeft size={16} aria-hidden="true" />
             {t('Back to wishlists')}
           </a>

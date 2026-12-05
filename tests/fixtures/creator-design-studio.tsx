@@ -2,6 +2,7 @@ import { createRoot } from 'react-dom/client';
 import { CreatorDesignStudio } from '../../src/creator-studio.js';
 import { demoProducts } from '../../src/creator-storefront.js';
 import { LanguagePicker, LocaleProvider } from '../../src/locale.js';
+import '../../src/styles.css';
 import '../../src/admin-workspace.css';
 import '../../src/creator-workspace.css';
 

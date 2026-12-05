@@ -9,6 +9,7 @@ import helmet from 'helmet';
 import { rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
 import { currencies, maxPriceMinor } from '../shared/wishlist.js';
+import { creatorWebsitePattern } from '../shared/creator-website.js';
 import { isIkeaMetadataLink, productMerchant, safeImportUrl } from '../shared/product-import.js';
 import type { ProductImport } from '../shared/product-import.js';
 import type { previewProductMetadata } from './product-preview.js';
@@ -111,11 +112,11 @@ export function createApp({ repository, intelligence, prices, recommendationsDb,
     'https://*.tiktokcdn.com', 'https://tiktokcdn.com', 'https://*.ibytedtos.com', 'https://ibytedtos.com',
     ...(imageStorage ? [imageStorage.origin] : [])];
   app.use(helmet(secureCookies ? {
-    contentSecurityPolicy: { directives: { imgSrc: imageSources,
+    contentSecurityPolicy: { directives: { imgSrc: imageSources, frameSrc: ['https://www.youtube-nocookie.com'],
       connectSrc: ["'self'", ...(imageStorage ? [imageStorage.origin] : [])] } },
   } : {
     strictTransportSecurity: false,
-    contentSecurityPolicy: { directives: { upgradeInsecureRequests: null, imgSrc: imageSources,
+    contentSecurityPolicy: { directives: { upgradeInsecureRequests: null, imgSrc: imageSources, frameSrc: ['https://www.youtube-nocookie.com'],
       connectSrc: ["'self'", ...(imageStorage ? [imageStorage.origin] : [])] } },
   }));
   api.use((_req, res, next) => {
@@ -165,7 +166,7 @@ export function createApp({ repository, intelligence, prices, recommendationsDb,
   const parseJson = express.json({ limit: '12kb' });
   api.use((req, res, next) => {
     if (account && ['PUT', 'PATCH'].includes(req.method) &&
-        /^\/account\/creator\/catalog\/products\/[a-f0-9-]{36}\/?$/iu.test(req.path)) return next();
+        /^\/account\/creator\/catalog\/(?:products\/[a-f0-9-]{36}|content)\/?$/iu.test(req.path)) return next();
     return parseJson(req, res, next);
   });
   if (consumer?.financialProfiles) {
@@ -673,7 +674,7 @@ export function createApp({ repository, intelligence, prices, recommendationsDb,
   app.use('/api', api);
 
   if (webRoot) {
-    app.get(['/admin', '/account', '/account/financial-profile', '/creator', '/creator/studio', '/creator/demo', '/store/:handle'], (_req, res) => {
+    app.get(['/app', '/share', '/admin', '/account', '/account/financial-profile', '/creator', '/creator/studio', '/creator/demo', creatorWebsitePattern], (_req, res) => {
       res.set('Cache-Control', 'no-store').sendFile('index.html', { root: webRoot });
     });
     app.use(express.static(webRoot, { dotfiles: 'deny' }));

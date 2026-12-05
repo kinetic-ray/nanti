@@ -134,7 +134,7 @@ try {
       page.evaluate(() => window.dispatchEvent(new StorageEvent('storage', { key: 'nanti:account-changed' })))]);
   };
 
-  await page.goto('/');
+  await page.goto('/app');
   await product(footwear.name).waitFor();
   failCreate = true;
   await add('Retryable lamp');
