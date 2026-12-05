@@ -148,8 +148,8 @@ export function CreatorCollections({ ownerId, catalog, load, close }: {
           onChange={event => update({ published: event.target.checked })} />
           {l('Tampilkan koleksi di situs', 'Show collection on website')}
         </label>
-        <p>{l('Koleksi tampil di situs yang sudah terbit jika memiliki produk yang diterbitkan.',
-          'The collection appears on your live website once it contains a published product.')}</p>
+        <p>{l('Terbitkan etalase untuk menampilkan koleksi dan produk yang dipilih.',
+          'Publish your storefront to show this collection and its selected products.')}</p>
         <div className="aw-field"><label htmlFor="creator-collection-picker">{l('Tambahkan produk', 'Add products')}</label>
           <div className="aw-link-input">
             <select id="creator-collection-picker" value={prospect} onChange={event => setProspect(event.target.value)}>
@@ -191,7 +191,7 @@ export function CreatorCollections({ ownerId, catalog, load, close }: {
       {catalog.collections.map(collection => <article className="aw-card" key={collection.id}>
         <div className="aw-card-body aw-section-stack">
           <div><h2>{collection.name}</h2>{collection.description && <p>{collection.description}</p>}</div>
-          <p>{collection.productIds.length} {l('produk', 'products')} · {collection.published ? l('Terlihat', 'Visible') : l('Disembunyikan', 'Hidden')}</p>
+          <p>{collection.productIds.length} {l('produk', 'products')} · {collection.published ? l('Dipilih untuk terbit', 'Selected for publication') : l('Disembunyikan', 'Hidden')}</p>
           <div><button type="button" aria-label={l('Edit koleksi ', 'Edit collection ') + collection.name} onClick={() => start(collection)}>{t('Edit')}</button></div>
         </div>
       </article>)}

@@ -65,6 +65,7 @@ export function creatorCatalogRoutes(
   const imageLimit = rateLimit({ windowMs: 60_000, limit: 15, standardHeaders: 'draft-8', legacyHeaders: false,
     message: { error: 'Too many photo requests. Try again shortly.' } });
   router.use(catalogPath, async (req, res, next) => {
+    res.set('Cache-Control', 'no-store');
     const current = await session(req);
     if (!current) return res.status(401).json({ error: 'Sign in to continue.' });
     const profile = await repository.profile(current.userId);
@@ -167,12 +168,14 @@ export function creatorCatalogRoutes(
     res.sendStatus(204);
   });
   router.put(catalogPath + '/publication', async (req, res) => {
-    const { published, contentRevision } = publication.extend({ contentRevision: uuid.nullable().optional() }).parse(req.body);
+    const { published, publicationRevision, contentRevision } = publication.extend({
+      publicationRevision: z.string().regex(/^[a-f0-9]{64}$/u), contentRevision: uuid.nullable().optional(),
+    }).parse(req.body);
     const { userId, profileId } = res.locals.creator;
-    const result = await repository.storefrontPublication(userId, profileId, published, contentRevision ?? null);
+    const result = await repository.storefrontPublication(userId, profileId, published, publicationRevision, contentRevision);
     if (result === 'missing') return missing(res);
     if (result === 'conflict') return res.status(409).json({
-      code: 'creator_content_conflict', error: 'Saved identity changed. Review it before publishing.',
+      code: 'creator_publication_conflict', error: 'The storefront changed. Review the saved changes and try again.',
     });
     if (result === 'invalid') return res.status(422).json({
       code: 'invalid_creator_content', error: 'Check your website content before publishing.',
@@ -249,7 +252,8 @@ export function creatorCatalogRoutes(
   router.patch(catalogPath + '/settings', async (req, res) => {
     const { name } = z.strictObject({ name: z.string().trim().min(1).max(100)
       .refine(value => !/[\p{Cc}\p{Cf}]/u.test(value), 'Enter a valid storefront name.') }).parse(req.body);
-    if (!await repository.renameStorefront(res.locals.creator.userId, name)) return missing(res);
+    const { userId, profileId } = res.locals.creator;
+    if (!await repository.renameStorefront(userId, profileId, name)) return missing(res);
     res.sendStatus(204);
   });
   router.post(catalogPath + '/import-photo', imageLimit, async (req, res) => {
@@ -284,6 +288,7 @@ export function creatorCatalogRoutes(
   });
 
   router.get(publicPath + '/:handle', async (req, res) => {
+    res.set('Cache-Control', 'no-store');
     const handle = uuid.safeParse(req.params.handle);
     if (!handle.success) return missing(res);
     const storefront = await repository.storefront(handle.data);
@@ -315,12 +320,13 @@ export function creatorCatalogRoutes(
     });
   });
   router.get(publicPath + '/:handle/products/:id/photo', async (req, res) => {
+    res.set('Cache-Control', 'no-store');
     const handle = uuid.safeParse(req.params.handle);
     const id = uuid.safeParse(req.params.id);
     if (!handle.success || !id.success) return missing(res);
     const image = await repository.publicPhoto(handle.data, id.data);
-    if (!image?.photo) return missing(res);
-    res.type('image/jpeg').send(Buffer.from(image.photo));
+    if (!image?.publishedPhoto) return missing(res);
+    res.type('image/jpeg').send(Buffer.from(image.publishedPhoto));
   });
   return router;
 }

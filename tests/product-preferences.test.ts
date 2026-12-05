@@ -116,7 +116,8 @@ it.skipIf(!testDatabaseUrl)('persists private item preferences through account a
     const catalogItem = catalog + '/products/' + randomUUID();
     await owner!.put(catalogItem).send({ title: input.name, url: input.url, description: '', category: 'Helm', photo }).expect(200);
     await owner!.put(catalogItem + '/publication').send({ published: true }).expect(204);
-    await owner!.put(catalog + '/publication').send({ published: true }).expect(204);
+    const { publicationRevision } = (await owner!.get(catalog).expect(200)).body;
+    await owner!.put(catalog + '/publication').send({ published: true, publicationRevision }).expect(204);
     const { body: storefront } = await request(app).get('/api/account/creator/storefront/' + creator.handle).expect(200);
     expect(storefront.products).toHaveLength(1);
     expect(storefront.products[0]).not.toHaveProperty('productPreferences');

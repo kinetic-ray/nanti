@@ -47,6 +47,7 @@ const stepHints = { id: ['Pilih palet warna. Tata letak bisa diatur terpisah.', 
 
 type StudioProps = {
   ownerId: string; draft: unknown; catalog: { name: string; products: StorefrontProduct[]; collections?: CreatorCollection[] };
+  publishedDesign?: CreatorDesign | null;
   contentRevision?: string | null;
   onSaved: (design: CreatorDesign) => void;
 };
@@ -58,7 +59,7 @@ export function CreatorDesignStudio(props: StudioProps) {
   return <AppearanceEditor {...props} backup={backup} />;
 }
 
-function AppearanceEditor({ ownerId, draft, catalog, contentRevision, onSaved, backup }: StudioProps & {
+function AppearanceEditor({ ownerId, draft, publishedDesign, catalog, contentRevision, onSaved, backup }: StudioProps & {
   backup: ReturnType<typeof useCreatorDraft<'appearance'>>;
 }) {
   const ownedKey = storageKey + '.' + ownerId;
@@ -75,6 +76,7 @@ function AppearanceEditor({ ownerId, draft, catalog, contentRevision, onSaved, b
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const [hasSavedDraft, setHasSavedDraft] = useState(draft !== null);
+  const appearanceIsLive = Boolean(publishedDesign && JSON.stringify(publishedDesign) === JSON.stringify(snapshot));
   const [mobilePanel, setMobilePanel] = useState<'edit' | 'preview'>('edit');
   const [previewPage, setPreviewPage] = useState<CreatorWebsitePage>('shop');
   const [content, setContent] = useState<SavedCreatorContent['content']>();
@@ -176,7 +178,7 @@ function AppearanceEditor({ ownerId, draft, catalog, contentRevision, onSaved, b
 
   return <div className="studio">
     <header className="studio-header">
-      <div><strong>{id ? 'Tampilan etalase' : 'Storefront appearance'}</strong><p className="studio-draft-status" role="status">{unsaved ? (id ? 'Ada perubahan yang belum disimpan' : 'You have unsaved changes') : hasSavedDraft ? (id ? 'Draf tersimpan di akun · belum diterapkan ke etalase publik' : 'Saved draft · not applied to your public storefront') : (id ? 'Tampilan awal · belum disimpan' : 'Default design · not saved')}</p></div>
+      <div><strong>{id ? 'Tampilan etalase' : 'Storefront appearance'}</strong><p className="studio-draft-status" role="status">{unsaved ? (id ? 'Ada perubahan yang belum disimpan' : 'You have unsaved changes') : appearanceIsLive ? (id ? 'Tampilan sudah terbit' : 'Appearance published') : hasSavedDraft ? (id ? 'Draf tersimpan di akun · belum diterapkan ke etalase publik' : 'Saved draft · not applied to your public storefront') : (id ? 'Tampilan awal · belum disimpan' : 'Default design · not saved')}</p></div>
       <div className="studio-header-actions">
         {(unsaved || backup.hasBackup) && <button type="button" disabled={saving || backup.status === 'conflict'} onClick={() => void undo()}><RotateCcw size={16} aria-hidden="true" />{id ? 'Urungkan' : 'Undo'}</button>}
         <button className="aw-primary" type="button" onClick={persist} disabled={saving || backup.status === 'conflict'}>{saving ? (id ? 'Menyimpan…' : 'Saving…') : (id ? 'Simpan draf' : 'Save draft')}</button>

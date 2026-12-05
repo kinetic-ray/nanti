@@ -429,6 +429,8 @@ model CreatorProfile {
   publishedDesign Json?
   publishedContent Json?
   publishedContentRevision String? @db.VarChar(36)
+  publishedName String? @db.VarChar(100)
+  publicationVersion String? @db.VarChar(36)
   id        String   @id @default(uuid()) @db.Char(36)
   userId    String   @unique @db.Char(36)
   name      String   @db.VarChar(100)
@@ -453,6 +455,8 @@ model CreatorProduct {
   published   Boolean        @default(false)
   featured    Boolean        @default(false)
   editRevision Int           @default(0)
+  publishedData Json?
+  publishedPhoto Bytes?     @db.MediumBlob
   collectionEntries CreatorCollectionProduct[]
   collectionCovers CreatorCollection[] @relation("CreatorCollectionCover")
   createdAt   DateTime       @default(now())
@@ -468,6 +472,7 @@ model CreatorCollection {
   description    String                     @db.VarChar(500)
   published      Boolean                    @default(false)
   revision       Int                        @default(0)
+  publishedData  Json?
   coverProductId String?                    @db.Char(36)
   coverProduct   CreatorProduct?            @relation("CreatorCollectionCover", fields: [coverProductId], references: [id], onDelete: SetNull)
   products       CreatorCollectionProduct[]

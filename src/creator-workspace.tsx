@@ -108,7 +108,7 @@ export function CreatorWorkspace({ ownerId, draft }: { ownerId: string; draft: u
     if (!catalog || (published && (identityPending || aboutPending))) return;
     await updateStore(async () => {
       await api(creatorDraftRequest(path + '/publication', ownerId), {
-        method: 'PUT', data: { published, contentRevision: catalog.contentRevision },
+        method: 'PUT', data: { published, publicationRevision: catalog.publicationRevision },
       });
       unpublish.current?.close();
     }, t(published ? 'Storefront published.' : 'Storefront unpublished.'));
@@ -170,11 +170,10 @@ export function CreatorWorkspace({ ownerId, draft }: { ownerId: string; draft: u
   }
 
   const visible = catalog?.products.filter(product => product.published) ?? [];
+  const liveProducts = visible.filter(product => product.live);
   const store = catalog ? '/store/' + catalog.handle : '';
   const isLive = Boolean(catalog?.publishedDesign);
-  const hasDesignUpdate = isLive && JSON.stringify(catalog?.publishedDesign) !== JSON.stringify(savedDesign);
-  const hasContentUpdate = Boolean(isLive && catalog?.contentRevision != null &&
-    catalog.contentRevision !== catalog.publishedContentRevision);
+  const hasUnpublishedChanges = Boolean(catalog?.hasUnpublishedChanges);
   const canPublish = visible.length > 0 || catalog?.contentRevision != null;
   const labels = {
     overview: t('Overview'), products: t('Products'), storefront: l('Etalase', 'Storefront'), appearance: t('Appearance'),
@@ -220,8 +219,8 @@ export function CreatorWorkspace({ ownerId, draft }: { ownerId: string; draft: u
           action={<button type="button" className="aw-primary" onClick={addProduct}><Plus size={17} aria-hidden="true" />{t('Add product')}</button>} />
         <WorkspaceStats locale={language === 'id' ? 'id-ID' : 'en-US'} items={[
           { label: l('Total produk', 'Total products'), value: catalog.products.length, icon: Package },
-          { label: l('Produk terbit', 'Published products'), value: visible.length, icon: CircleCheck },
-          { label: l('Produk draf', 'Draft products'), value: catalog.products.length - visible.length, icon: FileText },
+          { label: l('Produk terbit', 'Published products'), value: liveProducts.length, icon: CircleCheck },
+          { label: l('Produk belum tayang', 'Products not live'), value: catalog.products.length - liveProducts.length, icon: FileText },
         ]} />
         <section className="aw-card" aria-labelledby="creator-activity">
           <header className="aw-card-header"><div><h2 id="creator-activity">{l('Aktivitas produk terbaru', 'Recent product activity')}</h2>
@@ -231,7 +230,8 @@ export function CreatorWorkspace({ ownerId, draft }: { ownerId: string; draft: u
           {catalog.products.length ? <ul className="aw-activity">{catalog.products.slice(0, 5).map(item => <li key={item.id}>
             <WorkspaceThumbnail name={item.title} image={item.image} />
             <div><strong>{item.title}</strong><p className="aw-muted">{l('Ditambahkan ke katalog', 'Added to catalog')}</p></div>
-            <span className="aw-badge" data-live={item.published}>{t(item.published ? 'Published' : 'Draft')}</span>
+            <span className="aw-badge" data-live={item.live}>{item.live ? t('Published') : item.published
+              ? l('Siap diterbitkan', 'Ready to publish') : t('Draft')}</span>
             {item.createdAt && <time dateTime={item.createdAt}>{date(item.createdAt)}</time>}
           </li>)}</ul> : <WorkspaceEmpty icon={Clock3} title={l('Belum ada aktivitas produk', 'No product activity yet')}
             description={l('Produk yang kamu tambahkan akan muncul di sini.', 'Products you add will appear here.')} />}
@@ -259,12 +259,16 @@ export function CreatorWorkspace({ ownerId, draft }: { ownerId: string; draft: u
       </div>
       {openedAppearance && <div hidden={active !== 'appearance'}>
         <WorkspaceHeading title={labels.appearance} description={l('Atur desain dan urutan konten etalase.', 'Customize your storefront design and section order.')} />
-        <CreatorDesignStudio ownerId={ownerId} draft={draft} contentRevision={catalog.contentRevision}
-          catalog={{ name: catalog.name, products: visible, collections: catalog.collections }} onSaved={setSavedDesign} />
+        <CreatorDesignStudio ownerId={ownerId} draft={draft} publishedDesign={catalog.publishedDesign} contentRevision={catalog.contentRevision}
+          catalog={{ name: catalog.name, products: visible, collections: catalog.collections }} onSaved={design => {
+            setSavedDesign(design);
+            void load().catch(problem => setFailure(errorMessage(problem)));
+          }} />
       </div>}
       {active === 'preview' && <>
         <WorkspaceHeading title={labels.preview}
-          description={t('Private preview with your saved design and published products.')}
+          description={l('Pratinjau pribadi untuk desain tersimpan dan produk yang dipilih untuk terbit.',
+            'Private preview of your saved design and products selected for publication.')}
           action={<button type="button" onClick={() => section.open('storefront')}>{l('Kembali ke etalase', 'Back to storefront settings')}</button>} />
         <div className="aw-actions" role="group" aria-label={l('Ukuran pratinjau', 'Preview size')}>
           <button type="button" aria-pressed={!previewMobile} onClick={() => setPreviewMobile(false)}>{l('Komputer', 'Desktop')}</button>
@@ -283,9 +287,8 @@ export function CreatorWorkspace({ ownerId, draft }: { ownerId: string; draft: u
             <header className="aw-card-header"><h2 id="storefront-publication">{t('Storefront visibility')}</h2>
               <span className="aw-badge" data-live={isLive}>{t(isLive ? 'Storefront live' : 'Storefront private')}</span></header>
             <div className="aw-card-body aw-section-stack">
-              <p>{t('{published} of {total} products are published.', { published: visible.length, total: catalog.products.length })}</p>
-              {hasDesignUpdate && <p>{t('Publish your saved appearance to show the changes to visitors.')}</p>}
-              {hasContentUpdate && <p>{l('Perubahan situs sudah tersimpan dan siap diterbitkan.',
+              <p>{t('{published} of {total} products are published.', { published: liveProducts.length, total: catalog.products.length })}</p>
+              {hasUnpublishedChanges && <p>{l('Perubahan situs sudah tersimpan dan siap diterbitkan.',
                 'Saved website changes are ready to publish.')}</p>}
               {identityPending && <p>{l('Selesaikan draf identitas di perangkat ini sebelum menerbitkan.',
                 'Finish your local identity draft before publishing.')}</p>}
@@ -300,8 +303,8 @@ export function CreatorWorkspace({ ownerId, draft }: { ownerId: string; draft: u
                 {identityPending && <button type="button" onClick={() => section.open('identity')}>{l('Buka identitas', 'Open identity')}</button>}
                 {aboutPending && <button type="button" onClick={() => section.open('about')}>{l('Buka Tentang Saya', 'Open About Me')}</button>}
                 {!visible.length && <button type="button" onClick={() => section.open('products')}>{t('Manage products')}</button>}
-                {(hasDesignUpdate || hasContentUpdate) && <button className="aw-primary" type="button" disabled={busy || identityPending || aboutPending}
-                  onClick={() => void publish(true)}>{hasContentUpdate ? l('Terbitkan perubahan tersimpan', 'Publish saved changes') : t('Publish saved design')}</button>}
+                {hasUnpublishedChanges && <button className="aw-primary" type="button" disabled={busy || identityPending || aboutPending}
+                  onClick={() => void publish(true)}>{l('Terbitkan perubahan tersimpan', 'Publish saved changes')}</button>}
                 {isLive && <button type="button" disabled={busy} onClick={() => { setFailure(''); unpublish.current?.showModal(); }}>{t('Unpublish storefront')}</button>}
               </div>
             </div>
@@ -316,7 +319,8 @@ export function CreatorWorkspace({ ownerId, draft }: { ownerId: string; draft: u
                     nameDraft.checkpoint(event.target.value);
                   }}
                   aria-describedby="storefront-name-hint" />
-                <small id="storefront-name-hint">{t('Visitors see this name on your storefront. Your storefront link stays the same.')}</small>
+                <small id="storefront-name-hint">{l('Pengunjung melihat nama ini setelah kamu menerbitkan etalase.',
+                  'Visitors see this name after you publish your storefront.')}</small>
               </label>
               <CreatorDraftStatus status={nameDraft.status} dirty={pendingName !== null} recovered={nameInput === undefined && nameDraft.initial !== null}
                 retry={pendingName === null ? undefined : () => void nameDraft.persist(pendingName)} />

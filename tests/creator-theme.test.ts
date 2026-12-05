@@ -53,11 +53,17 @@ it.skipIf(!testDatabaseUrl)('keeps the published design and content stable until
   const productId = randomUUID();
   try {
     const user = await db.user.create({ data: { id: userId, creatorProfile: { create: {
-      name: 'Theme fixture', publishedDesign: presets.gallery, publishedContent: content,
+      name: 'Theme fixture',
       page: { create: { design: presets.gallery, content } },
       products: { create: { id: productId, title: 'Camera', url: 'https://example.com/camera?ref=creator', description: '', category: '', published: true } },
     } }, sessions: { create: { tokenHash: tokenHash(token), verifiedAt: new Date(), expiresAt: new Date(Date.now() + 60000) } } },
     include: { creatorProfile: true } });
+    const catalog = '/api/account/creator/catalog';
+    const publish = async () => {
+      const { publicationRevision } = (await client.get(catalog).expect(200)).body;
+      await client.put(catalog + '/publication').send({ published: true, publicationRevision }).expect(204);
+    };
+    await publish();
     const publicPath = '/api/account/creator/storefront/' + user.creatorProfile!.handle;
     const before = (await request(app).get(publicPath).expect(200)).body;
     const privatePath = '/api/account/creator/design?creatorProfileId=' + user.creatorProfile!.id;
@@ -66,7 +72,7 @@ it.skipIf(!testDatabaseUrl)('keeps the published design and content stable until
     await request(app).get(privatePath).expect(401);
     expect((await client.get(privatePath).expect(200)).body.design).toEqual(design);
     expect((await request(app).get(publicPath).expect(200)).body).toEqual(before);
-    await client.put('/api/account/creator/catalog/publication').send({ published: true, contentRevision: null }).expect(204);
+    await publish();
     expect((await request(app).get(publicPath).expect(200)).body).toEqual({ ...before, design });
   } finally {
     await db.user.deleteMany({ where: { id: userId } });

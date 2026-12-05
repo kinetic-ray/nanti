@@ -15,7 +15,7 @@ export type CreatorProductInput = {
 };
 
 export type StorefrontProduct = CreatorProductInput & { id: string; image: string | null };
-export type CatalogProduct = StorefrontProduct & { published: boolean; createdAt?: string; editRevision?: number };
+export type CatalogProduct = StorefrontProduct & { published: boolean; live?: boolean; createdAt?: string; editRevision?: number };
 export type CreatorCollectionInput = {
   name: string;
   description: string;
@@ -31,6 +31,8 @@ export type CreatorCatalog = {
   publishedDesign: CreatorDesign | null;
   contentRevision: string | null;
   publishedContentRevision: string | null;
+  publicationRevision: string;
+  hasUnpublishedChanges: boolean;
   products: CatalogProduct[];
   collections?: CreatorCollection[];
 };
