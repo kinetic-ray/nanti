@@ -1,12 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLocale } from './locale.js';
 import { CreatorStorefront, demoProducts, studioSoreExample } from './creator-storefront.js';
+import { applyWebsiteTheme, websiteThemes } from '../shared/creator-theme.js';
+import { defaultDesign } from './creator-design.js';
 import './creator.css';
 
 export function CreatorLanding() {
   const { language, setLanguage, t } = useLocale();
   const id = language === 'id';
   const [coffeeOpen, setCoffeeOpen] = useState(false);
+  const [sampleTheme, setSampleTheme] = useState<keyof typeof websiteThemes>('editorial');
   useEffect(() => {
     const nodes = document.querySelectorAll<HTMLElement>('.creator-page [data-reveal]');
     if (!('IntersectionObserver' in window) || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
@@ -64,6 +67,23 @@ export function CreatorLanding() {
         <div className="creator-showcase-head"><h2 id="creator-showcase-title">{t('From Instagram to Nanti')}</h2></div>
         <CreatorJourney id={id} />
         <p className="creator-showcase-note">{t('Fictional creator and sample products.')}</p>
+      </section>
+
+      <section className="creator-theme-showcase" aria-labelledby="creator-theme-title" data-reveal>
+        <div className="creator-theme-intro">
+          <h2 id="creator-theme-title">{id ? 'Etalasemu, gayamu.' : 'Your storefront, your style.'}</h2>
+          <p>{id ? 'Coba empat tampilan untuk etalase Studio Sore. Pilihan ini bisa kamu ubah lagi di Studio.' : 'Explore four looks for the Studio Sore storefront. You can change your choice later in Studio.'}</p>
+        </div>
+        <div className="creator-theme-choices" role="group" aria-label={id ? 'Pilih tema contoh' : 'Choose a sample theme'}>
+          {(Object.keys(websiteThemes) as Array<keyof typeof websiteThemes>).map(name => <button
+            key={name} type="button" aria-pressed={sampleTheme === name} onClick={() => setSampleTheme(name)}>
+            <span className="creator-theme-swatch" style={{ background: websiteThemes[name].palette.canvas, color: websiteThemes[name].palette.ink }} aria-hidden="true">Aa</span>
+            <strong>{websiteThemes[name].label}</strong>
+            <span>{websiteThemes[name].description[language]}</span>
+          </button>)}
+        </div>
+        <div className="creator-theme-preview"><CreatorStorefront design={applyWebsiteTheme(defaultDesign, sampleTheme)} embedded /></div>
+        <a className="creator-secondary" href="/creator/demo">{id ? 'Buka etalase contoh' : 'Open sample storefront'} ↗</a>
       </section>
 
       <section id="cara-kerja" className="creator-process" data-reveal>

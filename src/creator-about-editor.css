@@ -54,6 +54,13 @@
 .about-row[data-expanded="true"] .about-row-toggle::after { transform: rotate(225deg); }
 .about-row-body { display: grid; gap: 1rem; padding-top: .5rem; }
 .about-row-count { align-self: center; color: var(--aw-muted); font-variant-numeric: tabular-nums; }
+.about-editor .about-row-toggle { min-height: 44px; line-height: 1.4; }
+.about-editor .about-row-body .aw-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.about-editor .about-row-body .aw-actions button { min-height: 44px; }
+@media (max-width: 480px) {
+  .about-editor .about-row-body .aw-actions button { flex: 1 1 7rem; }
+  .about-editor .about-row-body .aw-actions button:last-child { flex-basis: 100%; }
+}
 .about-editor .about-product-options label { display: flex; align-items: center; gap: .5rem; min-height: 44px; overflow-wrap: anywhere; }
 .about-editor .about-product-options input { flex: 0 0 auto; width: 1.2rem; height: 1.2rem; }
 .about-editor .about-library { display: grid; gap: .5rem; margin-block: 1rem; overflow: auto; max-height: 58dvh; }
