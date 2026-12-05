@@ -38,6 +38,7 @@ function Rows<T extends Row>({ label, items, add, limit, update, render, summary
     {items.map((item, index) => <fieldset className="about-row" key={item.id} data-expanded={expandedId === item.id}>
       <legend>{label} {index + 1}</legend>
       <button type="button" className="about-row-toggle" id={`${blockId}-${item.id}-toggle`}
+        aria-label={`${label} ${index + 1}: ${summary(item).trim() || l('Belum diisi', 'Not filled in')}`}
         aria-expanded={expandedId === item.id} aria-controls={`${blockId}-${item.id}-body`}
         onClick={() => setExpandedId(current => current === item.id ? null : item.id)}>
         <span>{summary(item).trim() || l('Belum diisi', 'Not filled in')}</span>
@@ -46,13 +47,13 @@ function Rows<T extends Row>({ label, items, add, limit, update, render, summary
       {expandedId === item.id && <div id={`${blockId}-${item.id}-body`} className="about-row-body">
         {render(item, next => update(items.map(existing => existing.id === item.id ? next : existing)), index)}
         <div className="aw-actions">
-          <button type="button" disabled={index === 0} onClick={() => {
+          <button type="button" disabled={index === 0} aria-label={`${l('Naikkan', 'Move up')} ${label} ${index + 1}`} onClick={() => {
             update(moveAboutItem(items, index, -1)); focus(`${blockId}-${item.id}-toggle`);
           }}>{l('Naik', 'Move up')}</button>
-          <button type="button" disabled={index === items.length - 1} onClick={() => {
+          <button type="button" disabled={index === items.length - 1} aria-label={`${l('Turunkan', 'Move down')} ${label} ${index + 1}`} onClick={() => {
             update(moveAboutItem(items, index, 1)); focus(`${blockId}-${item.id}-toggle`);
           }}>{l('Turun', 'Move down')}</button>
-          <button type="button" onClick={() => {
+          <button type="button" aria-label={`${l('Hapus', 'Remove')} ${label} ${index + 1}`} onClick={() => {
             setRemoved({ item, index }); update(items.filter(value => value.id !== item.id));
             setExpandedId(items[index + 1]?.id ?? items[index - 1]?.id ?? null);
             focus(undoId);
