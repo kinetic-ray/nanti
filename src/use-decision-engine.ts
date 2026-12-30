@@ -24,6 +24,7 @@ import { assessOpportunityCost } from '../shared/decision-engine/opportunity-cos
 
 type DecisionEngineOptions = {
   profile: FinancialProfileSource | null;
+  interviewFitFirst?: boolean;
   purchase: PurchaseTerms | null;
   language?: 'id' | 'en';
   estimatedPrice?: boolean;
@@ -34,6 +35,7 @@ type DecisionEngineOptions = {
 
 export function useDecisionEngine({
   profile,
+  interviewFitFirst,
   purchase,
   language = 'id',
   estimatedPrice,
@@ -42,7 +44,7 @@ export function useDecisionEngine({
   lowerRepaymentMinor,
 }: DecisionEngineOptions) {
   const [session, setSession] = useState<DecisionSession>(
-    () => createDecisionSession('adaptive'),
+    () => createDecisionSession('interview', interviewFitFirst),
   );
 
   const next = useMemo(
@@ -133,7 +135,7 @@ export function useDecisionEngine({
   }
 
   function restart() {
-    setSession(createDecisionSession('adaptive'));
+    setSession(createDecisionSession('interview', interviewFitFirst));
   }
 
   return {
